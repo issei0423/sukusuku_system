@@ -245,25 +245,25 @@ function childFields(childId: string): Field[] {
 /**
  * 連絡帳・日誌・午睡チェック・発達チェック・身体測定・チャットのいずれかの記録が紐づいているか
  * （基本設計書「園児情報の取消（誤登録の削除）」(4-4)）。論理削除した記録も、残っていて園児に紐づくため数える。
- * 連絡帳は、園児に紐づく表（家庭から・出来事・園から・写真の写っている子・保護者が開いた時刻）を数える。
- * 園児に紐づかない表（クラスのようす・写真の本体）は数えない（GitHub Issue #421）。
+ * 連絡帳は、家庭から・出来事（ねた・おきた・排せつなど）・園から・写真に写った園児・保護者が開いた時刻を数える（受け入れテスト 07-005、GitHub Issue #421）。
+ * 午睡チェックは、午睡の記録・異常・ねた・おきた（t_nap_sleep）を数える（GitHub Issue #421）。
  * チャットは、その園児の個人チャットのメッセージ（取消したものを含む）を数える（【仮置き】web/仮置き値.md）。
  * サーバ側は server/api_child_write.go の childHasRecords
  */
 function childHasRecords(childId: string): boolean {
   const personalRooms = new Set(db.chatRooms.filter((r) => r.room_type === '4' && r.child_id === childId)
     .map((r) => r.chat_room_id));
-  return db.diaries.some((d) => d.child_id === childId)
+  return db.contactHomes.some((h) => h.child_id === childId)
+    || db.contactEvents.some((e) => e.child_id === childId)
+    || db.contactFacilities.some((f) => f.child_id === childId)
+    || db.contactPhotoChildren.some((c) => c.child_id === childId)
+    || db.contactReads.some((r) => r.child_id === childId)
+    || db.diaries.some((d) => d.child_id === childId)
     || db.napRecords.some((r) => r.child_id === childId)
     || db.napAbnormals.some((r) => r.child_id === childId)
     || db.napSleeps.some((r) => r.child_id === childId)
     || db.developmentChecks.some((r) => r.child_id === childId)
     || db.physicalRecords.some((r) => r.child_id === childId)
-    || db.contactHomes.some((r) => r.child_id === childId)
-    || db.contactEvents.some((r) => r.child_id === childId)
-    || db.contactFacilities.some((r) => r.child_id === childId)
-    || db.contactPhotoChildren.some((r) => r.child_id === childId)
-    || db.contactReads.some((r) => r.child_id === childId)
     || db.chatMessages.some((m) => personalRooms.has(m.chat_room_id));
 }
 

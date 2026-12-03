@@ -96,37 +96,17 @@ describe('園児の取消（GitHub Issue #279）', () => {
     expect(db.children.find((c) => c.child_id === 'C952')!.is_deleted).toBe(false);
   });
 
-  // 基本設計書「園児情報の取消（誤登録の削除）」(4-4)「連絡帳・日誌・…のいずれの記録も紐づいていないこと」（GitHub Issue #421）。
+  // 基本設計書「園児情報の取消（誤登録の削除）」(4-4)「連絡帳・日誌・午睡チェック・…のいずれの記録も紐づいていないこと」（GitHub Issue #421）。
+  // 家庭から・出来事・園から・写真に写った園児は web/tests/adminChecks.test.ts（PR #425）が確かめる。ここは、それが数えていない表だけ。
   // Go 側は server/api_child_cancel_contact_test.go
-  describe('連絡帳の記録が紐づく園児は、取り消せない（GitHub Issue #421）', () => {
+  describe('保護者が開いた時刻・午睡のねた・おきたが紐づく園児は、取り消せない（GitHub Issue #421）', () => {
     const cases: [string, string, () => () => void][] = [
-      ['家庭から', 'C961', () => {
-        const row = { ...db.contactHomes[0], child_id: 'C961' };
-        db.contactHomes.push(row);
-        return () => db.contactHomes.splice(db.contactHomes.indexOf(row), 1);
-      }],
-      ['出来事', 'C962', () => {
-        const row = { ...db.contactEvents[0], child_id: 'C962' };
-        db.contactEvents.push(row);
-        return () => db.contactEvents.splice(db.contactEvents.indexOf(row), 1);
-      }],
-      ['園から', 'C963', () => {
-        const row = { ...db.contactFacilities[0], child_id: 'C963' };
-        db.contactFacilities.push(row);
-        return () => db.contactFacilities.splice(db.contactFacilities.indexOf(row), 1);
-      }],
-      ['写真の写っている子', 'C964', () => {
-        const row = { contact_photo_id: 9901, child_id: 'C964', consent_level: '1' as const };
-        db.contactPhotoChildren.push(row);
-        return () => db.contactPhotoChildren.splice(db.contactPhotoChildren.indexOf(row), 1);
-      }],
-      // 午睡チェックのねた・おきた（t_nap_sleep）。連絡帳ではないが、同じ「記録が紐づく園児は取り消せない」の確かめ
       ['午睡チェックのねた・おきた', 'C967', () => {
         const row = { ...db.napSleeps[0], child_id: 'C967' };
         db.napSleeps.push(row);
         return () => db.napSleeps.splice(db.napSleeps.indexOf(row), 1);
       }],
-      ['保護者が開いた時刻', 'C965', () => {
+      ['連絡帳を保護者が開いた時刻', 'C965', () => {
         const row = { ...db.contactReads[0], child_id: 'C965' };
         db.contactReads.push(row);
         return () => db.contactReads.splice(db.contactReads.indexOf(row), 1);
@@ -147,12 +127,6 @@ describe('園児の取消（GitHub Issue #279）', () => {
         }
       });
     }
-
-    it('連絡帳の記録が無い園児は、取り消せる', async () => {
-      await api.saveChild(admin, newChild('C966'), 'create');
-      await api.removeChild(admin, 'C966');
-      expect(db.children.find((c) => c.child_id === 'C966')!.is_deleted).toBe(true);
-    });
   });
 
   it('取り消すと、未使用の招待コードを失効させる', async () => {
