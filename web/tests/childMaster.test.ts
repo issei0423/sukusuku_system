@@ -96,6 +96,59 @@ describe('園児の取消（GitHub Issue #279）', () => {
     expect(db.children.find((c) => c.child_id === 'C952')!.is_deleted).toBe(false);
   });
 
+  // 基本設計書「園児情報の取消（誤登録の削除）」(4-4)「連絡帳・日誌・…のいずれの記録も紐づいていないこと」（GitHub Issue #421）。
+  // Go 側は server/api_child_cancel_contact_test.go
+  describe('連絡帳の記録が紐づく園児は、取り消せない（GitHub Issue #421）', () => {
+    const cases: [string, string, () => () => void][] = [
+      ['家庭から', 'C961', () => {
+        const row = { ...db.contactHomes[0], child_id: 'C961' };
+        db.contactHomes.push(row);
+        return () => db.contactHomes.splice(db.contactHomes.indexOf(row), 1);
+      }],
+      ['出来事', 'C962', () => {
+        const row = { ...db.contactEvents[0], child_id: 'C962' };
+        db.contactEvents.push(row);
+        return () => db.contactEvents.splice(db.contactEvents.indexOf(row), 1);
+      }],
+      ['園から', 'C963', () => {
+        const row = { ...db.contactFacilities[0], child_id: 'C963' };
+        db.contactFacilities.push(row);
+        return () => db.contactFacilities.splice(db.contactFacilities.indexOf(row), 1);
+      }],
+      ['写真の写っている子', 'C964', () => {
+        const row = { contact_photo_id: 9901, child_id: 'C964', consent_level: '1' as const };
+        db.contactPhotoChildren.push(row);
+        return () => db.contactPhotoChildren.splice(db.contactPhotoChildren.indexOf(row), 1);
+      }],
+      ['保護者が開いた時刻', 'C965', () => {
+        const row = { ...db.contactReads[0], child_id: 'C965' };
+        db.contactReads.push(row);
+        return () => db.contactReads.splice(db.contactReads.indexOf(row), 1);
+      }],
+    ];
+    for (const [label, childId, add] of cases) {
+      it(`${label}が紐づく園児は、取り消せない。取り消せる園児の一覧にも出ない`, async () => {
+        await api.saveChild(admin, newChild(childId), 'create');
+        expect(await api.removableChildren(admin)).toContain(childId);
+        const undo = add();
+        try {
+          await expect(api.removeChild(admin, childId))
+            .rejects.toThrow('記録または保護者が紐づいている園児は取り消せません。在籍状態を変更してください。');
+          expect(db.children.find((c) => c.child_id === childId)!.is_deleted).toBe(false);
+          expect(await api.removableChildren(admin)).not.toContain(childId);
+        } finally {
+          undo();
+        }
+      });
+    }
+
+    it('連絡帳の記録が無い園児は、取り消せる', async () => {
+      await api.saveChild(admin, newChild('C966'), 'create');
+      await api.removeChild(admin, 'C966');
+      expect(db.children.find((c) => c.child_id === 'C966')!.is_deleted).toBe(true);
+    });
+  });
+
   it('取り消すと、未使用の招待コードを失効させる', async () => {
     db.invitationCodes.push({ ...db.invitationCodes[0], invitation_code_id: 9901, code: 'CODE-J3-1', child_id: 'C952', status: '1' });
     await api.removeChild(admin, 'C952');

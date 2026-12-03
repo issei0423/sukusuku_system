@@ -431,8 +431,10 @@ var (
 	photoConsentLabels = map[string]string{"1": "園内記録のみ", "2": "自児保護者へ共有まで", "3": "他保護者にも見える場まで"}
 )
 
-// childHasRecords は、日誌・午睡チェック・発達チェック・身体測定・チャットのいずれかの記録が紐づいているかを返す
+// childHasRecords は、連絡帳・日誌・午睡チェック・発達チェック・身体測定・チャットのいずれかの記録が紐づいているかを返す
 // （基本設計書「園児情報の取消（誤登録の削除）」(4-4)）。論理削除した記録も、残っていて園児に紐づくため数える。
+// 連絡帳は、園児に紐づく表（家庭から・出来事・園から・写真の写っている子・保護者が開いた時刻）を数える。
+// 園児に紐づかない表（クラスのようす・写真の本体）は数えない（GitHub Issue #421）。
 // チャットは、その園児の個人チャットのメッセージ（取消したものを含む）を数える（【仮置き】web/仮置き値.md）
 func (a *app) childHasRecords(childID string) bool {
 	var n int
@@ -442,9 +444,14 @@ func (a *app) childHasRecords(childID string) bool {
 		+ (SELECT COUNT(*) FROM t_nap_abnormal WHERE child_id = ?)
 		+ (SELECT COUNT(*) FROM t_development_check WHERE child_id = ?)
 		+ (SELECT COUNT(*) FROM t_physical_record WHERE child_id = ?)
+		+ (SELECT COUNT(*) FROM t_contact_home WHERE child_id = ?)
+		+ (SELECT COUNT(*) FROM t_contact_event WHERE child_id = ?)
+		+ (SELECT COUNT(*) FROM t_contact_facility WHERE child_id = ?)
+		+ (SELECT COUNT(*) FROM t_contact_photo_child WHERE child_id = ?)
+		+ (SELECT COUNT(*) FROM t_contact_read WHERE child_id = ?)
 		+ (SELECT COUNT(*) FROM t_chat_message m JOIN m_chat_room r ON r.chat_room_id = m.chat_room_id
 		    WHERE r.room_type = '4' AND r.child_id = ?)`,
-		childID, childID, childID, childID, childID, childID).Scan(&n)
+		childID, childID, childID, childID, childID, childID, childID, childID, childID, childID, childID).Scan(&n)
 	return n > 0
 }
 
