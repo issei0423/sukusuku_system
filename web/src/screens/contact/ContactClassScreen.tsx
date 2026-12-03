@@ -18,7 +18,7 @@
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, settingText } from '../../api/client';
 import type { ContactClassRow, ContactClassView, ContactEvent, ContactEventInput, HomeState, MealAmount } from '../../api/shapes';
 import { useSession } from '../../session';
 import { useAsync, AUTO_REFRESH_MS } from '../../hooks';
@@ -48,6 +48,20 @@ const AMOUNTS = ['1', '2', '3', '4'] as const;
 
 /** 食事の区分と回（給食・おやつ・おやつ（2回目）。決めたこと D-5） */
 type MealSlot = { kind: '1' | '2'; round: 1 | 2 };
+/*
+ * 保護者へ出さない設定の項目（contact.show_items で外した項目）の列は、見出しに「保護者には出していません」と添える。
+ * 典拠：図/画面詳細図「連絡帳（クラス）画面」(8-1)（保護者へ出さない設定にした項目も、職員は記録でき、この画面に出る）
+ * 「ひとこと・写真」の列は、ひとことと写真の両方を外したときに添える（片方だけのときは外したほうの名前を添える）。
+ */
+const HIDDEN_FROM_GUARDIAN = '保護者には出していません';
+function hiddenItems(): string[] {
+  const shown = settingText('contact.show_items', 'nap,meal,toilet,temperature,comment,photo,class').split(',').map((v) => v.trim());
+  return ['nap', 'meal', 'toilet', 'temperature', 'comment', 'photo'].filter((i) => !shown.includes(i));
+}
+function HiddenTag({ text }: { text?: string }) {
+  return <span className="tag tag-plain contact-hidden">{text ?? HIDDEN_FROM_GUARDIAN}</span>;
+}
+
 const slotLabel = (s: MealSlot) => `${MEAL_KIND_TEXT[s.kind]}${s.round === 2 ? '（2回目）' : ''}`;
 /** 仮に入れた量。'off' は仮を外した（お休み）。保存していない（詳細設計書「食事の列の画面の中の状態」(3-2)） */
 type Tentative = Map<string, MealAmount | 'off'>;
@@ -317,6 +331,7 @@ export default function ContactClassScreen() {
   const slots: MealSlot[] = [{ kind: '1', round: 1 }, { kind: '2', round: 1 }, ...(hasSnack ? [{ kind: '2', round: 2 } as MealSlot] : [])];
   const tentativeCount = tentative ? [...tentative.values()].filter((v) => v !== 'off').length : 0;
   const choices = toiletChoices();
+  const hidden = hiddenItems();
   // 選択肢が5つを超える園では、よく使う3つを並べて残りを「ほか」にまとめる（詳細設計書 (2-2 (5))）
   const [shownChoices, moreChoices] = choices.length > 5 ? [choices.slice(0, 3), choices.slice(3)] : [choices, []];
   const openFix = (row: ContactClassRow, e: ContactEvent) =>
@@ -401,11 +416,16 @@ export default function ContactClassScreen() {
                   <tr>
                     <th ref={childColumn} scope="col" className="contact-col-child">園児</th>
                     <th scope="col" className="contact-col-home">家庭から</th>
-                    <th scope="col" className="contact-col-meal">{slotLabel(slot)}</th>
-                    <th scope="col" className="contact-col-toilet">排せつ</th>
-                    <th scope="col" className="contact-col-temp">体温</th>
-                    <th scope="col">午睡</th>
-                    <th scope="col">ひとこと・写真</th>
+                    <th scope="col" className="contact-col-meal">{slotLabel(slot)}{hidden.includes('meal') && <HiddenTag />}</th>
+                    <th scope="col" className="contact-col-toilet">排せつ{hidden.includes('toilet') && <HiddenTag />}</th>
+                    <th scope="col" className="contact-col-temp">体温{hidden.includes('temperature') && <HiddenTag />}</th>
+                    <th scope="col">午睡{hidden.includes('nap') && <HiddenTag />}</th>
+                    <th scope="col">
+                      ひとこと・写真
+                      {hidden.includes('comment') && hidden.includes('photo') ? <HiddenTag />
+                        : hidden.includes('comment') ? <HiddenTag text={`ひとこと：${HIDDEN_FROM_GUARDIAN}`} />
+                        : hidden.includes('photo') ? <HiddenTag text={`写真：${HIDDEN_FROM_GUARDIAN}`} /> : null}
+                    </th>
                     <th scope="col" className="contact-col-facility">園から</th>
                   </tr>
                 </thead>
