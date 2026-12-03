@@ -104,9 +104,21 @@ export default function TodayCard({ today: t, ageText, switcher }: {
               </p>
             </>
           ) : (
-            <p className="muted">{TEXT.noHomeYet}</p>
+            // 書いていなければ「まだ書いていません」（図/画面詳細図「保護者ホーム」(2-7) 項目3。GitHub Issue #422）
+            <p className="muted">{TEXT.homeNotWrittenYet}</p>
           )}
         </div>
+
+        {/*
+          その日に成長の記録へ届いたもの（身体測定の登録・上書き、発達チェックの確定）があれば「新しい記録があります」
+          （図/画面詳細図「保護者ホーム」(2-7) 項目7。GitHub Issue #422）。下のタブの「新着」とは別に、区画にも出す
+        */}
+        {t.growth_new && (
+          <div className="contact-today-block">
+            <h3>成長の記録</h3>
+            <p><Link to={`/guardian/growth/${encodeURIComponent(t.child_id)}`}>{TEXT.growthNew}</Link></p>
+          </div>
+        )}
       </div>
 
       {/* 朝にまず押すのはこれ。親指の届く下に止め、画面に塗りのボタンはこの1つだけにする（見直し 2026-10-31 の r2b-06） */}

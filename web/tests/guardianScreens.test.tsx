@@ -238,3 +238,33 @@ describe('保護者ホーム：卒園・退園して猶予中の子（受け入�
     }
   });
 });
+
+describe('保護者ホームの区画：家庭からと成長の記録の印（図/画面詳細図「保護者ホーム」(2-7) 項目3・7。GitHub Issue #422）', () => {
+  it('家庭からを書いていなければ「まだ書いていません」を出す', async () => {
+    const removed = db.contactHomes.filter((h) => h.child_id === 'C001' && h.contact_date === today());
+    for (const h of removed) db.contactHomes.splice(db.contactHomes.indexOf(h), 1);
+    try {
+      open('/guardian', guardian);
+      const card = await screen.findByRole('region', { name: '西田 太郎さんのきょう' });
+      await waitFor(() => expect(within(card).getByText('まだ書いていません')).toBeTruthy());
+    } finally {
+      db.contactHomes.push(...removed);
+    }
+  });
+
+  it('きょう成長の記録へ届いたものがあれば、区画に「新しい記録があります」と成長の記録への道を出す', async () => {
+    // デモの記録を書き換えるので、終わったら元へ戻す（mockDb はファイル内のテストで使い回される）
+    const snapshot = db.physicalRecords.map((r) => ({ ...r }));
+    await api.save(admin, { child_id: 'C001', measured_on: today(), height_cm: 90, weight_kg: 13,
+      confirm_overwrite: true, confirm_same_month: true });
+    try {
+      open('/guardian', guardian);
+      const card = await screen.findByRole('region', { name: '西田 太郎さんのきょう' });
+      const link = await within(card).findByRole('link', { name: '新しい記録があります' });
+      expect(link.getAttribute('href')).toBe('/guardian/growth/C001');
+      expect(within(card).getByRole('heading', { name: '成長の記録' })).toBeTruthy();
+    } finally {
+      db.physicalRecords.splice(0, db.physicalRecords.length, ...snapshot);
+    }
+  });
+});
