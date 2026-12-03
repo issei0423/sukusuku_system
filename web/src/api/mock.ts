@@ -256,6 +256,7 @@ function childHasRecords(childId: string): boolean {
   return db.diaries.some((d) => d.child_id === childId)
     || db.napRecords.some((r) => r.child_id === childId)
     || db.napAbnormals.some((r) => r.child_id === childId)
+    || db.napSleeps.some((r) => r.child_id === childId)
     || db.developmentChecks.some((r) => r.child_id === childId)
     || db.physicalRecords.some((r) => r.child_id === childId)
     || db.contactHomes.some((r) => r.child_id === childId)

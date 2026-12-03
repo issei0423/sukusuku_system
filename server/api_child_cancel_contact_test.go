@@ -26,6 +26,9 @@ func TestRemoveChildBlockedByContactRecords(t *testing.T) {
 			VALUES (?, 1, '2026-09-01', '2', '` + ts + `', 'おしっこ', 'S003', '` + ts + `', '` + ts + `')`, nil},
 		{"園から", `INSERT INTO t_contact_facility (child_id, class_id, contact_date, body, staff_id, recorded_at, created_at, updated_at)
 			VALUES (?, 1, '2026-09-01', 'ようす', 'S003', '` + ts + `', '` + ts + `', '` + ts + `')`, nil},
+		// 午睡チェックのねた・おきた（t_nap_sleep）。連絡帳ではないが、同じ「記録が紐づく園児は取り消せない」の確かめ（GitHub Issue #421 の続き）
+		{"午睡チェックのねた・おきた", `INSERT INTO t_nap_sleep (nap_session_id, child_id, slept_at, slept_staff_id, created_at, updated_at)
+			VALUES ((SELECT MIN(nap_session_id) FROM t_nap_session), ?, '2026-09-01T13:05:00', 'S003', '` + ts + `', '` + ts + `')`, nil},
 		{"保護者が開いた時刻", `INSERT INTO t_contact_read (child_id, contact_date, account_id, read_at)
 			VALUES (?, '2026-09-01', ?, '` + ts + `')`, func(id string) []any { return []any{id, int64(accAdmin)} }},
 	}

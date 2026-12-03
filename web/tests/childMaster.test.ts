@@ -120,6 +120,12 @@ describe('園児の取消（GitHub Issue #279）', () => {
         db.contactPhotoChildren.push(row);
         return () => db.contactPhotoChildren.splice(db.contactPhotoChildren.indexOf(row), 1);
       }],
+      // 午睡チェックのねた・おきた（t_nap_sleep）。連絡帳ではないが、同じ「記録が紐づく園児は取り消せない」の確かめ
+      ['午睡チェックのねた・おきた', 'C967', () => {
+        const row = { ...db.napSleeps[0], child_id: 'C967' };
+        db.napSleeps.push(row);
+        return () => db.napSleeps.splice(db.napSleeps.indexOf(row), 1);
+      }],
       ['保護者が開いた時刻', 'C965', () => {
         const row = { ...db.contactReads[0], child_id: 'C965' };
         db.contactReads.push(row);
