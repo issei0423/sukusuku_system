@@ -2003,7 +2003,8 @@ test.describe('操作ログ参照画面（サーバA）', () => {
     await s.filter.click();
     await page.waitForTimeout(800);
     expect.soft(await shown(), '①期間をきょうに').toBe(Math.min(100, logCount(period, today, today)));
-    const md = `${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))}`;
+    // 画面の操作日時は月日をゼロ詰めで出す（「12/03 16:40」）
+    const md = `${today.slice(5, 7)}/${today.slice(8, 10)}`;
     const dates = (await dataRows(page).evaluateAll((rs) => rs.map((r) => (r as HTMLTableRowElement).cells[0]?.textContent?.trim() ?? '')));
     expect.soft(dates.every((d) => d.startsWith(md) || d.startsWith(today) || d.startsWith(slash(today))), `⑤どの行の操作日時もきょう（${md}）`).toBe(true);
     await evidence(page, '07-051');
@@ -2108,7 +2109,8 @@ test.describe('設定画面（サーバB）', () => {
     await expect(ai, '「AI」の区分').toBeVisible();
     const m = mainOf(page);
     await expect.soft(m.getByRole('radio', { name: '使わない' }), '①初期値「使わない」').toBeChecked();
-    const limit = m.getByRole('spinbutton', { name: /上限回数/ });
+    // 「ログイン失敗の上限回数」の欄にも当たるので、AI の欄（1日の上限回数（園全体））に絞る
+    const limit = m.getByRole('spinbutton', { name: /1日の上限回数（園全体）/ });
     await expect.soft(limit, '①上限回数300').toHaveValue('300');
     await m.getByRole('radio', { name: '使う' }).check();
     await m.getByRole('button', { name: '保存する' }).click();
@@ -2306,7 +2308,8 @@ test.describe('設定画面（サーバB）', () => {
     await login(page, 'admin');
     await openSettings(page);
     const before = settingValue('ai.daily_limit');
-    const limit = mainOf(page).getByRole('spinbutton', { name: /上限回数/ });
+    // 「ログイン失敗の上限回数」の欄にも当たるので、AI の欄（1日の上限回数（園全体））に絞る
+    const limit = mainOf(page).getByRole('spinbutton', { name: /1日の上限回数（園全体）/ });
     await expect(limit).toBeVisible();
     await limit.fill('0');
     const save = mainOf(page).getByRole('button', { name: '保存する' }).first();
