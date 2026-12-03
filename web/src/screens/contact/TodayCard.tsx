@@ -104,7 +104,7 @@ export default function TodayCard({ today: t, ageText, switcher }: {
               </p>
             </>
           ) : (
-            <p className="muted">{TEXT.noHomeYet}</p>
+            <p className="muted">{TEXT.noHomeYetOnGuardianHome}</p>
           )}
         </div>
       </div>
