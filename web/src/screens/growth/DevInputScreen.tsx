@@ -14,7 +14,7 @@ import { useSession } from '../../session';
 import { api, staffName } from '../../api/client';
 import { Loading, ErrorBox, Empty, Field, Alert, Disclaimer, Modal } from '../../components/ui';
 import { DEVELOPMENT_RESULT } from '../../api/codes';
-import { ageInMonths, formatAge, formatHM, formatYMD, today } from '../../api/util';
+import { ageInMonths, charsLeft, clipChars, formatAge, formatHM, formatYMD, today } from '../../api/util';
 import type { DevelopmentResult } from '../../api/types';
 import type { NameMatch } from '../../api/shapes';
 import NameCheckDialog from '../../components/NameCheckDialog';
@@ -181,9 +181,11 @@ export default function DevInputScreen() {
 
       <section className="card">
         <Field label="所見">
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} aria-describedby={noteHintId}
+          <textarea value={note} onChange={(e) => setNote(clipChars(e.target.value, 1000))} aria-describedby={noteHintId}
             placeholder="気づいたことを記録してください（判定ではありません）" />
         </Field>
+        {/* 残りの文字数を入力欄に示す。数え方は符号位置（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310） */}
+        <div className="muted" id={`${noteHintId}-rest`} aria-live="polite" style={{ marginTop: 4 }}>残り {charsLeft(note, 1000)} 文字</div>
         {/*
           所見は園内限定であり、保護者へは共有しない（画面詳細図「発達チェック入力画面」(6-2) 項目6、
           基本設計書「発達チェック・身体測定」(5-7)）。書く前に分かるよう、欄に添える（GitHub Issue #178 の 8）。
@@ -211,9 +213,9 @@ export default function DevInputScreen() {
       */}
       <section className="card">
         <label htmlFor={messageId} className="field-title">{TEXT.guardianMessageLabel}</label>
-        <textarea id={messageId} value={guardianMessage} onChange={(e) => setGuardianMessage(e.target.value)} maxLength={500}
+        <textarea id={messageId} value={guardianMessage} onChange={(e) => setGuardianMessage(clipChars(e.target.value, 500))}
           readOnly={messageLocked} aria-describedby={confirmed ? `${messageId}-rest ${messageId}-fix` : `${messageId}-rest`} />
-        <div className="muted" id={`${messageId}-rest`} style={{ marginTop: 4 }}>残り {500 - [...guardianMessage].length} 文字</div>
+        <div className="muted" id={`${messageId}-rest`} style={{ marginTop: 4 }}>残り {charsLeft(guardianMessage, 500)} 文字</div>
         {confirmed && (
           <div className="muted" id={`${messageId}-fix`} style={{ marginTop: 4 }}>
             {messageLocked ? MSG.guardianMessageFixForbidden : TEXT.guardianMessageCorrectionNote}

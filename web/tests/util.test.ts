@@ -6,7 +6,7 @@
  * ここではその境界を明示的に固定する。
  */
 import { describe, it, expect } from 'vitest';
-import { ageInMonths, formatAge, lastDayOfMonth } from '../src/api/util';
+import { ageInMonths, charsLeft, clipChars, formatAge, lastDayOfMonth } from '../src/api/util';
 
 describe('ageInMonths（応当日基準）', () => {
   it('応当日を迎えた日に月齢が上がる', () => {
@@ -50,5 +50,18 @@ describe('formatAge', () => {
   it('歳と月に分けて表す', () => {
     expect(formatAge('2025-06-01', '2026-09-01')).toBe('1歳3か月');
     expect(formatAge('2025-06-01', '2026-05-31')).toBe('0歳11か月');
+  });
+});
+
+describe('clipChars・charsLeft（文字数は符号位置で数える。GitHub Issue #310）', () => {
+  it('4バイトの字も1文字と数え、上限までは切らない', () => {
+    const fifty = '𠮷'.repeat(50); // UTF-16 では 100
+    expect(clipChars(fifty, 50)).toBe(fifty);
+    expect(charsLeft(fifty, 50)).toBe(0);
+    expect(charsLeft('𠮷野', 50)).toBe(48);
+  });
+  it('上限を超えた分は切り、残りは 0 より小さくしない', () => {
+    expect(clipChars('𠮷'.repeat(51), 50)).toBe('𠮷'.repeat(50));
+    expect(charsLeft('あ'.repeat(60), 50)).toBe(0);
   });
 });
