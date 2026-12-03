@@ -7,7 +7,7 @@
  * 免責はグラフの直下に固定する。
  * PDF出力は管理者のみ。出力種別に既定値を置かず、毎回選ばせる。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAsync } from '../../hooks';
 import { onLive } from '../../live';
 import { useSession } from '../../session';
@@ -34,6 +34,12 @@ export default function PhysicalRecordScreen() {
   const status = useAsync(() => api.classStatus(user!, classId, measuredOn), [classId, measuredOn, tick],
     { live: onLive('physical') });
   const [childId, setChildId] = useState<string | null>(null);
+  /*
+   * 職員が園児・測定日・クラスを選び直した回数。登録の応答を待つあいだに選び直していたら、
+   * 応答のあとで次の園児へ自動で進めない（選び直した園児を勝手に替えない。受け入れテスト 05-023）
+   */
+  const picks = useRef(0);
+  const pickChild = (id: string) => { picks.current += 1; setChildId(id); };
 
   useEffect(() => {
     const t = status.data?.target ?? [];
@@ -112,6 +118,7 @@ export default function PhysicalRecordScreen() {
     if (!childId || !child) return;
     setConfirming(null);
     setBusy(true); setError(null);
+    const picksAtSubmit = picks.current;
     try {
       await api.save(user!, {
         child_id: childId, measured_on: measuredOn,
@@ -122,9 +129,9 @@ export default function PhysicalRecordScreen() {
       notify(`${child.child_name}の測定値を${approval.confirm_overwrite ? '上書きしました' : '登録しました'}`);
       setTick((n) => n + 1);
       setWarned(false);
-      // 連続入力を助けるため、未実施の次の園児へ自動で進む
+      // 連続入力を助けるため、未実施の次の園児へ自動で進む。待つあいだに選び直していたら、選んだままにする
       const pending = status.data?.pending.filter((c) => c.child_id !== childId) ?? [];
-      if (pending.length > 0) setChildId(pending[0].child_id);
+      if (pending.length > 0 && picks.current === picksAtSubmit) setChildId(pending[0].child_id);
     } catch (e) {
       // ほかの職員が先に登録したときなどは、読み直して今の記録を出す。打ちかけの値は残す
       setError((e as Error).message);
@@ -149,12 +156,12 @@ export default function PhysicalRecordScreen() {
       <div className="page-head page-head-fields">
         <h1>身体記録</h1>
         <Field label="クラス">
-          <select value={classId} onChange={(e) => setClassId(Number(e.target.value))}>
+          <select value={classId} onChange={(e) => { picks.current += 1; setClassId(Number(e.target.value)); }}>
             {classesForUser.map((c) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
           </select>
         </Field>
         <Field label="測定日">
-          <input type="date" value={measuredOn} max={today()} onChange={(e) => setMeasuredOn(e.target.value)} />
+          <input type="date" value={measuredOn} max={today()} onChange={(e) => { picks.current += 1; setMeasuredOn(e.target.value); }} />
         </Field>
       </div>
 
@@ -181,7 +188,7 @@ export default function PhysicalRecordScreen() {
             const done = status.data!.done.some((d) => d.child_id === c.child_id);
             return (
               <button key={c.child_id} className={c.child_id === childId ? 'current' : ''}
-                onClick={() => setChildId(c.child_id)}>
+                onClick={() => pickChild(c.child_id)}>
                 {/*
                   * 「[x]」「[ ]」の字は読み上げの名前にだけ残し（受け入れテストが、名前の始まりの「[x]」「[ ]」で園児のボタンを探すため）、見た目はチェックの印と「済」にする（見直し m7a-14）
                   */}

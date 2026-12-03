@@ -263,6 +263,46 @@ describe('身体記録画面の上書き・同じ月の記録（GitHub Issue #16
     await waitFor(() => expect(rowsOf('C009')[0].height_cm).toBe(200));
   });
 
+  it('登録の応答を待つあいだに園児を選び直したら、応答のあとで次の園児へ自動で進めない（受け入れテスト 05-023）', async () => {
+    open('/staff/growth/physical', teacher);
+    await settled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /久保田 陸/ })).toBeTruthy(), { timeout: 3000 });
+    pick('久保田 陸');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /久保田 陸/ })).toBeTruthy(), { timeout: 3000 });
+    fireEvent.change(heightInput(), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('体重（kg）'), { target: { value: '10' } });
+
+    // 応答を止めておき、そのあいだに同じ園児を選び直す
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const realSave = api.save.bind(api);
+    const spy = vi.spyOn(api, 'save').mockImplementation(async (...args: Parameters<typeof api.save>) => {
+      await gate;
+      return realSave(...args);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '登録する' }));
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    pick('久保田 陸');
+    release();
+    await waitFor(() => expect(rowsOf('C005').some((r) => r.measured_on === today())).toBe(true), { timeout: 3000 });
+    // 応答のあとの処理（自動で進むかどうか）が済むのを待つ
+    await waitFor(() => expect(screen.getByRole('button', { name: /久保田 陸/ }).textContent).toContain('済'), { timeout: 3000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByRole('heading', { level: 2, name: /久保田 陸/ })).toBeTruthy();
+  });
+
+  it('選び直さなければ、登録のあとで未実施の次の園児へ進む（連続入力）', async () => {
+    open('/staff/growth/physical', teacher);
+    await settled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /鈴木 健/ })).toBeTruthy(), { timeout: 3000 });
+    pick('鈴木 健');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /鈴木 健/ })).toBeTruthy(), { timeout: 3000 });
+    fireEvent.change(heightInput(), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('体重（kg）'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: '登録する' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: /鈴木 健/ })).toBeNull(), { timeout: 3000 });
+  });
+
   it('同じ年月の別の日に記録がある園児には入力済みの印を付け、別の記録として登録する前に確かめる', async () => {
     await api.save(teacher, { child_id: 'C010', measured_on: lastMonthDay(3), height_cm: 82.5, weight_kg: 10.8 });
     open('/staff/growth/physical', teacher);

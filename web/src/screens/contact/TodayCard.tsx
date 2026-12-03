@@ -14,7 +14,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { GuardianToday } from '../../api/shapes';
-import { formatHM, formatMD, jstMs } from '../../api/util';
+import { formatHM, jstMs } from '../../api/util';
+import { monthDay } from '../growth/growthText';
 import { TEXT } from '../../messages';
 import { dayLabel, latestSleepRow } from './contactText';
 import ContactPhotoImage from './ContactPhotoImage';
@@ -56,7 +57,7 @@ export default function TodayCard({ today: t, ageText, switcher }: {
           <h2>{t.child_name}<span className="guardian-san">さん</span></h2>
           <p>{t.class_name}<span aria-hidden="true">　</span>{ageText}</p>
         </div>
-        {t.grace_ends_on && <p className="muted">{formatMD(t.grace_ends_on)}まで読むことができます</p>}
+        {t.grace_ends_on && <p className="muted">{monthDay(t.grace_ends_on)}まで読むことができます</p>}
       </header>
 
       <div className="guardian-day-main">

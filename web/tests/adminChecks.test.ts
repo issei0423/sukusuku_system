@@ -36,6 +36,15 @@ describe('園児の取消（GitHub Issue #166 の 4）', () => {
     expect(db.children.find((c) => c.child_id === 'C001')!.is_deleted).toBe(false);
   });
 
+  it('連絡帳の記録だけがある園児も取り消せない（基本設計書「園児情報の取消（誤登録の削除）」(4-4)、受け入れテスト 07-005）', async () => {
+    await api.saveChild(admin, newChild('C903'), 'create');
+    await api.recordEvents(admin, [{ child_id: 'C903', event_type: '2', toilet_label: 'おしっこ' }]);
+    expect(await api.removableChildren(admin)).not.toContain('C903');
+    await expect(api.removeChild(admin, 'C903'))
+      .rejects.toThrow('記録または保護者が紐づいている園児は取り消せません。在籍状態を変更してください。');
+    expect(db.children.find((c) => c.child_id === 'C903')!.is_deleted).toBe(false);
+  });
+
   it('記録の無い誤登録は取り消せ、2 回目は「見つかりません」で操作ログも 1 行だけ', async () => {
     await api.saveChild(admin, newChild('C901'), 'create');
     await api.removeChild(admin, 'C901');
