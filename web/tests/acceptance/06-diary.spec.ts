@@ -1154,7 +1154,8 @@ async function guardianWindows(browser: Browser, who: 'guardian' | 'guardianMura
   await watchEvents(w.context);
   const home = w.page;
   await login(home, who);
-  await expect(home.getByRole('heading', { name: `${child}さんのきょう` })).toBeVisible();
+  // 区画の名前で探す（見出しの文は設計が決めていない。画面では区画の名前が「〇〇さんのきょう」）
+  await expect(home.getByRole('region', { name: `${child}さんのきょう` })).toBeVisible();
   const origin = new URL(home.url()).origin;
   const tabs = home.getByRole('navigation', { name: '主な画面' });
   const contactHref = await tabs.getByRole('link', { name: /連絡帳/ }).getAttribute('href');
