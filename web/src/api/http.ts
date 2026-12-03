@@ -9,7 +9,7 @@
  * まとめて取得し、本ファイルの参照表に保持する。同期の補助関数はその表を読む。
  */
 import type {
-  Child, ClassRoom, Diary, SessionUser, Role, NapRecord, NapSession,
+  Child, ClassRoom, ClassAdminRow, ClassSaveInput, Diary, SessionUser, Role, NapRecord, NapSession,
   PhysicalRecord, GrowthStandard, DevelopmentCheck, DevelopmentResultRecord,
   DevelopmentItem, DevelopmentCategory, ChatRoom, ChatMessage, Allergy, Paged, Sex, Handout,
   CalendarMonth, CalendarEvent, CalendarEventInput,
@@ -900,6 +900,15 @@ const contactApi = {
   nameCheck: (_u: SessionUser, input: { child_ids?: string[]; class_id?: number; text: string }) =>
     post<{ names: string[] }>('/api/contact/name-check', input),
   contactPhrases: (_u: SessionUser, scope: Phrase['phrase_scope']) => get<Phrase[]>(`/api/phrases${qs({ scope })}`),
+  /* 設定画面の「クラス」（詳細設計書「クラス」(4-10 (6))。名前はモック（api/mock.ts の classSettingsApi）と同じ） */
+  adminClasses: (_u: SessionUser, fiscalYear: number) =>
+    get<ClassAdminRow[]>(`/api/classes${qs({ fiscal_year: fiscalYear, with_staff: 1 })}`),
+  // 作る・直したあとは参照データ（クラスの選択肢）を読み直す。園児情報入力画面などの選択肢に、すぐ出すため
+  saveClass: async (_u: SessionUser, input: ClassSaveInput) => {
+    const saved = await post<ClassAdminRow>('/api/classes', input);
+    await loadReference();
+    return saved;
+  },
   /* 文章の下書き（AI）（詳細設計書「経路」(8-2)。名前はモック（api/mock.ts の aiApi）と同じ） */
   aiStatus: (_u: SessionUser, target: AiTarget) =>
     get<{ available: boolean }>(`/api/ai/status${qs({ child_id: target.child_id, class_id: target.class_id })}`),

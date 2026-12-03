@@ -611,7 +611,7 @@ func ensureDesignColumns(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("クラスの列を確かめられません: %w", err)
 	}
-	hasAgeClass := false
+	hasAgeClass, hasClassVersion := false, false
 	for rows.Next() {
 		var (
 			cid        int
@@ -627,6 +627,9 @@ func ensureDesignColumns(db *sql.DB) error {
 		if name == "age_class" {
 			hasAgeClass = true
 		}
+		if name == "updated_at" {
+			hasClassVersion = true
+		}
 	}
 	rows.Close()
 	if !hasAgeClass {
@@ -637,6 +640,13 @@ func ensureDesignColumns(db *sql.DB) error {
 		db.Exec(`UPDATE m_class SET age_class = 0 WHERE class_name = 'もも組'`)
 		db.Exec(`UPDATE m_class SET age_class = 1 WHERE class_name = 'さくら組'`)
 		log.Printf("クラスに年齢児の列（age_class）を足しました")
+	}
+	if !hasClassVersion {
+		// クラスの版（詳細設計書「クラス」(4-10 (6))。設定画面で直すときに、ほかの管理者の変更を見つける）
+		if _, err := db.Exec(`ALTER TABLE m_class ADD COLUMN updated_at TEXT NOT NULL DEFAULT '2026-04-01T09:00:00'`); err != nil {
+			return fmt.Errorf("クラスに版の列を足せません: %w", err)
+		}
+		log.Printf("クラスに版の列（updated_at）を足しました")
 	}
 	if _, err := db.Exec(`INSERT OR IGNORE INTO m_setting
 		(setting_key, setting_value, description, updated_staff_id, updated_at) VALUES

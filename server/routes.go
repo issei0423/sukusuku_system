@@ -95,6 +95,8 @@ func (a *app) routeAuth(mux *http.ServeMux) {
 // 共通基盤：園児マスターの管理（基本設計書 4-4）
 func (a *app) routeChild(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/classes", a.handleClasses)
+	// 設定画面の「クラス」（詳細設計書「クラス」(4-10 (6))）。管理者だけ
+	mux.HandleFunc("POST /api/classes", a.handleSaveClass)
 	mux.HandleFunc("GET /api/children", a.handleListChildren)
 	mux.HandleFunc("POST /api/children", a.handleSaveChild)
 	mux.HandleFunc("GET /api/children/allergies", a.handleAllAllergies)

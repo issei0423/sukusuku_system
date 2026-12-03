@@ -17,7 +17,7 @@ import { DEFAULT_MILESTONE_MONTHS, parseMilestones, recommendedScheduleDate } fr
 import { CURRENT_TERMS_VERSION } from './mockDb';
 import type { AbnormalGuardianNoticeInput } from './shapes';
 import { GUARDIAN_NOTICE_METHOD_ORDER, RESTORE_LINK_DAYS } from './codes';
-import type { GuardianNoticeMethod } from './types';
+import type { ClassAdminRow, ClassSaveInput, GuardianNoticeMethod } from './types';
 import type {
   Account, Child, ClassRoom, Diary, DiaryContactChange, DiaryIncident, SessionUser, Role,
   InvitationCode, NapRecord, NapSession, NapAbnormal, PhysicalRecord, GrowthStandard,
@@ -7449,6 +7449,110 @@ const guardianApi = {
 };
 
 /* ============ 画面が使う入口 ============ */
+
+/* ============ 設定画面の「クラス」 ============
+ * 詳細設計書「設定画面（管理者）」(2-14 (6))・「クラス」(4-10 (6))、基本設計書「クラスと紐づけ」(5-3)・「職員の情報の変更」(4-3)。
+ * サーバ側は server/api_settings_classes.go。規則を変えるときは両方を直す（GitHub Issue #302）
+ */
+const CLASS_MSG = {
+  pastYear: '過年度のクラスは変えられません。',
+  futureYear: '来年度より先のクラスは作れません。',
+  nameRequired: 'クラス名を入力してください。',
+  nameTooLong: 'クラス名は50文字以内で入力してください。',
+  nameDuplicated: '同じ年度に同じ名前のクラスがあります。',
+  conflict: 'ほかの管理者がクラスを変えました。読み直してから変えてください。',
+  badChoice: '選べない値が入っています。画面を読み込み直してください。',
+} as const;
+const CLASS_DEFAULT_VERSION = '2026-04-01T09:00:00';
+
+function classAdminRow(c: ClassRoom): ClassAdminRow {
+  return {
+    class_id: c.class_id, fiscal_year: c.fiscal_year, class_name: c.class_name, age_class: c.age_class,
+    updated_at: c.updated_at ?? CLASS_DEFAULT_VERSION,
+    staff: db.classStaff.filter((x) => x.class_id === c.class_id).map((x) => x.staff_id).sort()
+      .map((id) => ({ staff_id: id, staff_name: db.staff.find((s) => s.staff_id === id)?.staff_name ?? id })),
+    child_count: db.classChildren.filter((x) => x.class_id === c.class_id)
+      .filter((x) => db.children.some((ch) => ch.child_id === x.child_id && !ch.is_deleted && ch.enrollment_status === '1')).length,
+  };
+}
+
+const classLogValue = (r: ClassAdminRow) => fieldsJSON([
+  ['fiscal_year', r.fiscal_year], ['class_name', r.class_name], ['age_class', r.age_class], ['staff_ids', r.staff.map((s) => s.staff_id)],
+]);
+
+const classSettingsApi = {
+  /** 設定画面のクラスの一覧（GET /api/classes?fiscal_year=&with_staff=1）。管理者だけ */
+  async adminClasses(user: SessionUser, fiscalYear: number): Promise<ClassAdminRow[]> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    return ok(db.classes.filter((c) => c.fiscal_year === fiscalYear).sort((a, b) => a.class_id - b.class_id).map(classAdminRow));
+  },
+
+  /** クラスを作る・直す・担任を割り当てる（POST /api/classes）。今年度と来年度だけ */
+  async saveClass(user: SessionUser, input: ClassSaveInput): Promise<ClassAdminRow> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    const existing = input.class_id === undefined ? undefined : db.classes.find((c) => c.class_id === input.class_id);
+    if (input.class_id !== undefined && !existing) return failKind(CLASS_MSG.conflict, 'version_conflict');
+    // 年度は変えない。直すのは、そのクラスの年度で行う
+    const year = existing ? existing.fiscal_year : input.fiscal_year;
+    if (year < db.FISCAL_YEAR) return fail(CLASS_MSG.pastYear);
+    if (year > db.FISCAL_YEAR + 1) return fail(CLASS_MSG.futureYear);
+    const name = (input.class_name ?? '').trim();
+    if (!name) return fail(CLASS_MSG.nameRequired);
+    if (tooLong(name, 50)) return fail(CLASS_MSG.nameTooLong);
+    if (!Number.isInteger(input.age_class) || input.age_class < 0 || input.age_class > 5) return fail(CLASS_MSG.badChoice);
+    if (db.classes.some((c) => c.fiscal_year === year && c.class_name === name && c.class_id !== existing?.class_id)) {
+      return fail(CLASS_MSG.nameDuplicated);
+    }
+    // 担任は、停止していない職員だけ
+    const staffIds = input.staff_ids;
+    if (staffIds) {
+      for (const id of staffIds) {
+        const s = db.staff.find((x) => x.staff_id === id);
+        const a = s ? findAccount(s.account_id) : undefined;
+        if (!a || a.status !== '1' || (a.role !== '1' && a.role !== '2')) return fail(CLASS_MSG.badChoice);
+      }
+    }
+    if (existing && (existing.updated_at ?? CLASS_DEFAULT_VERSION) !== input.updated_at) return failKind(CLASS_MSG.conflict, 'version_conflict');
+
+    const before = existing ? classLogValue(classAdminRow(existing)) : null;
+    let row: ClassRoom;
+    if (existing) {
+      existing.class_name = name;
+      existing.age_class = input.age_class;
+      existing.updated_at = laterVersion(existing.updated_at ?? CLASS_DEFAULT_VERSION);
+      row = existing;
+    } else {
+      row = { class_id: Math.max(0, ...db.classes.map((c) => c.class_id)) + 1, fiscal_year: year, class_name: name, age_class: input.age_class, updated_at: now() };
+      db.classes.push(row);
+    }
+    if (staffIds) {
+      const affected = new Set<number>();
+      const accountOf = (staffId: string) => db.staff.find((s) => s.staff_id === staffId)?.account_id;
+      for (let i = db.classStaff.length - 1; i >= 0; i--) {
+        const x = db.classStaff[i];
+        const sameYearOther = x.class_id !== row.class_id && staffIds.includes(x.staff_id)
+          && db.classes.some((c) => c.class_id === x.class_id && c.fiscal_year === year);
+        if (x.class_id === row.class_id || sameYearOther) {
+          const acc = accountOf(x.staff_id);
+          if (acc !== undefined) affected.add(acc);
+          db.classStaff.splice(i, 1);
+        }
+      }
+      for (const id of staffIds) {
+        db.classStaff.push({ class_id: row.class_id, staff_id: id });
+        const acc = accountOf(id);
+        if (acc !== undefined) affected.add(acc);
+      }
+      // 個人チャットとクラスグループの職員の参加を合わせ直す（server/chat_membership.go の syncStaffChatRooms と同じ）
+      for (const acc of affected) syncStaffChatRooms(acc);
+    }
+    const after = classAdminRow(row);
+    if (before === null) log(user.account_id, '9', '1', 'm_class', row.class_id, null, null, classLogValue(after));
+    else log(user.account_id, '9', '2', 'm_class', row.class_id, null, before, classLogValue(after));
+    return ok(after);
+  },
+};
+
 export const api = guardProcedure({
   ...authApi, ...childApi, ...diaryApi, ...diaryApi2,
   ...chatApi, ...chatApi2, ...napApi, ...napApi2,
@@ -7460,6 +7564,7 @@ export const api = guardProcedure({
   ...contactFacilityApi,
   ...aiApi,
   ...settingsApi,
+  ...classSettingsApi,
   ...guardianApi,
   ...growthApi,
 });

@@ -121,6 +121,9 @@ CREATE TABLE m_class (
   -- 年齢児（0:0歳児 … 5:5歳児）。午睡チェックの間隔を引く（基本設計書「クラスと紐づけ」(5-3)）。
   -- 既存のデータベースには db.go の ensureDesignColumns が同じ定義で足す
   age_class   INTEGER NOT NULL DEFAULT 2 CHECK (age_class BETWEEN 0 AND 5),
+  -- 版。設定画面で直すときに、ほかの管理者の変更を見つける（詳細設計書「クラス」(4-10 (6))）。
+  -- 既存のデータベースには db.go の ensureDesignColumns が同じ定義で足す
+  updated_at  TEXT    NOT NULL DEFAULT '2026-04-01T09:00:00',
   UNIQUE (fiscal_year, class_name)
 );
 
