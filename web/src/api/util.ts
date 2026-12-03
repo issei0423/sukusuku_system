@@ -80,6 +80,12 @@ export function formatMD(iso: string): string {
   return `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}(${w})`;
 }
 
+/** '10月15日' の形（曜日なし。猶予期間の読める期限など、文の中に入れる日付。図/画面詳細図「保護者ホーム」(2-7) 項目12） */
+export function formatMonthDay(iso: string): string {
+  const [, m, d] = parts(iso);
+  return `${m}月${d}日`;
+}
+
 /** '2026/09/01（月）' の形 */
 export function formatYMD(iso: string): string {
   const [y, m, d] = parts(iso);
