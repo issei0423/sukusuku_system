@@ -185,7 +185,7 @@ export default function DevInputScreen() {
             placeholder="気づいたことを記録してください（判定ではありません）" />
         </Field>
         {/* 残りの文字数を入力欄に示す。数え方は符号位置（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310） */}
-        <div className="muted" id={`${noteHintId}-rest`} aria-live="polite" style={{ marginTop: 4 }}>残り {charsLeft(note, 1000)} 文字</div>
+        <div className="muted" id={`${noteHintId}-rest`} style={{ marginTop: 4 }}>残り {charsLeft(note, 1000)} 文字</div>
         {/*
           所見は園内限定であり、保護者へは共有しない（画面詳細図「発達チェック入力画面」(6-2) 項目6、
           基本設計書「発達チェック・身体測定」(5-7)）。書く前に分かるよう、欄に添える（GitHub Issue #178 の 8）。

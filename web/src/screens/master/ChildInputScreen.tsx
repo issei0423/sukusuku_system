@@ -165,16 +165,16 @@ export default function ChildInputScreen() {
             残りの文字数を入力欄に示す。数え方は符号位置（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310）。
             Field の子を入力欄1つにしておくと、ラベルと入力欄が結び付く（components/ui.tsx）ので、外に置く
           */}
-          <div className="muted" aria-live="polite">残り {charsLeft(form.child_name, 50)} 文字</div>
+          <div className="muted">残り {charsLeft(form.child_name, 50)} 文字</div>
           <Field label="よみ" required>
             <input type="text" value={form.child_name_kana} placeholder="ひらがなで入力"
               onChange={(e) => set('child_name_kana', clipChars(e.target.value, 50))} />
           </Field>
-          <div className="muted" aria-live="polite">残り {charsLeft(form.child_name_kana, 50)} 文字</div>
+          <div className="muted">残り {charsLeft(form.child_name_kana, 50)} 文字</div>
           <Field label="呼び名">
             <input type="text" value={form.nickname ?? ''}
               onChange={(e) => set('nickname', clipChars(e.target.value, 20))} />
-            <div className="muted" aria-live="polite">残り {charsLeft(form.nickname ?? '', 20)} 文字</div>
+            <div className="muted">残り {charsLeft(form.nickname ?? '', 20)} 文字</div>
             <div className="muted">連絡帳やメモでふだん呼んでいる名前（例：たっくん、ゆいちゃん）。ほかのお子さんの名前の注意と、AI へ送る前の置き換えに使います。</div>
           </Field>
           <Field label="生年月日" required>
