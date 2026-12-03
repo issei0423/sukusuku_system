@@ -3,7 +3,7 @@
  * 典拠：詳細設計書「保護者ホーム（「きょう」）」(2-5)、基本設計書「保護者ホームの『きょう』」(3-5)、図/画面詳細図「保護者ホーム」(2-7)
  *
  * 上から：日付と園児名（顔写真は出さない）→ きょうのようす（時刻の順の並び）→ 園から → 家庭から →
- * 下に固定した「家庭からを書く」。園から の下に、成長の記録の印（growth_new のときだけ「新しい記録があります」）。「きょう」だけにして、入口の行（連絡帳・成長の記録・チャット・配布物）は置かない
+ * 下に固定した「家庭からを書く」。「きょう」だけにして、入口の行（連絡帳・成長の記録・チャット・配布物）は置かない
  * （行き先は画面の下のタブ。layouts/GuardianLayout.tsx）。午睡の確認の回数や間隔・既読の状態・判定の言葉は出さない。
  *
  * 【仮置き】見た目は紙の連絡帳に寄せた（web/仮置き値.md「保護者の画面の見た目」）。きょうのようすは、
@@ -14,7 +14,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { GuardianToday } from '../../api/shapes';
-import { formatHM, formatMonthDay, jstMs } from '../../api/util';
+import { formatHM, jstMs } from '../../api/util';
+import { monthDay } from '../growth/growthText';
 import { TEXT } from '../../messages';
 import { dayLabel, latestSleepRow } from './contactText';
 import ContactPhotoImage from './ContactPhotoImage';
@@ -56,7 +57,7 @@ export default function TodayCard({ today: t, ageText, switcher }: {
           <h2>{t.child_name}<span className="guardian-san">さん</span></h2>
           <p>{t.class_name}<span aria-hidden="true">　</span>{ageText}</p>
         </div>
-        {t.grace_ends_on && <p className="muted">{formatMonthDay(t.grace_ends_on)}まで読むことができます</p>}
+        {t.grace_ends_on && <p className="muted">{monthDay(t.grace_ends_on)}まで読むことができます</p>}
       </header>
 
       <div className="guardian-day-main">
@@ -90,15 +91,6 @@ export default function TodayCard({ today: t, ageText, switcher }: {
             <h3>園から</h3>
             <p className="guardian-ruled">{t.facility.excerpt}</p>
             <Link to={contactPath}>続きを読む</Link>
-          </div>
-        )}
-
-        {/* 成長の記録の印。その日に身体測定・発達チェックが届いたときだけ出す（図/画面詳細図「保護者ホーム」(2-7) 項目7）。
-            行き先は下のタブの「成長」（入口の行は置かない）。タブの「新着」と同じ値（growth_new）を、区画の中にも出す */}
-        {t.growth_new && (
-          <div className="contact-today-block">
-            <h3>成長の記録</h3>
-            <p>{TEXT.growthNewMark}</p>
           </div>
         )}
 

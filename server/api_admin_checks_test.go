@@ -83,6 +83,20 @@ func TestRemoveChildRequiresNoRecords(t *testing.T) {
 		}
 	})
 
+	t.Run("連絡帳の記録だけがある園児も取り消せない（受け入れテスト 07-005）", func(t *testing.T) {
+		call(t, h, admin, "POST", "/api/children", strings.Replace(newChildBody, "C901", "C903", 1))
+		call(t, h, admin, "POST", "/api/contact/events", `{"items":[{"child_id":"C903","event_type":"2","toilet_label":"おしっこ"}]}`)
+		body := expectStatus(t, request(t, h, admin, "DELETE", "/api/children/C903", ""), http.StatusBadRequest)
+		if !strings.Contains(body, "記録または保護者が紐づいている園児は取り消せません。在籍状態を変更してください。") {
+			t.Fatalf("文言が違います: %s", body)
+		}
+		var deleted bool
+		a.db.QueryRow(`SELECT is_deleted FROM m_child WHERE child_id = 'C903'`).Scan(&deleted)
+		if deleted {
+			t.Fatal("連絡帳の記録のある園児が取り消されています")
+		}
+	})
+
 	t.Run("記録の無い誤登録は取り消せ、2 回目は「見つかりません」で操作ログも 1 行だけ", func(t *testing.T) {
 		call(t, h, admin, "POST", "/api/children", newChildBody)
 		call(t, h, admin, "DELETE", "/api/children/C901", "")

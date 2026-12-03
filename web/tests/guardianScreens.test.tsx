@@ -221,3 +221,20 @@ describe('園からの配布物はチャット・お知らせから開く（職�
     expect(back.getAttribute('href')).toBe('/guardian/chat');
   });
 });
+
+describe('保護者ホーム：卒園・退園して猶予中の子（受け入れテスト 08-028）', () => {
+  it('読める期限を「〇月〇日まで読むことができます」の形で出す（詳細設計書「保護者ホーム（「きょう」）」(2-5 (2))）', async () => {
+    const graceLink = { guardian_id: 'G001', child_id: 'C007', relationship: '父', link_status: '3' as const,
+      linked_at: '2026-04-01T09:00:00', ended_at: null, grace_ends_on: '2099-01-02' };
+    db.guardianChildren.push(graceLink);
+    try {
+      open('/guardian', guardian);
+      const tabs = await screen.findByRole('group', { name: 'お子さまの切り替え' });
+      fireEvent.click(within(tabs).getByRole('button', { name: '中村 蓮' }));
+      expect(await screen.findByText('1月2日まで読むことができます')).toBeTruthy();
+      expect(screen.queryByText(/01\/02/)).toBeNull();
+    } finally {
+      db.guardianChildren.splice(db.guardianChildren.indexOf(graceLink), 1);
+    }
+  });
+});
