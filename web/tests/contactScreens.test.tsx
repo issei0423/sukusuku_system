@@ -14,6 +14,7 @@ import { SessionProvider } from '../src/session';
 import type { SessionUser } from '../src/api/types';
 import { api } from '../src/api/client';
 import { today } from '../src/api/util';
+import * as db from '../src/api/mockDb';
 
 const teacher: SessionUser = {
   account_id: 3, email: 'suzuki@hoiku.example.jp', role: '2', display_name: '鈴木 浩之',
@@ -131,6 +132,39 @@ describe('連絡帳（クラス）画面', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '久保田 陸の家庭からを確認しました' })).toBeNull(), { timeout: 3000 });
     expect(document.body.textContent).toMatch(/園が確認しました \d{2}:\d{2} 鈴木 浩之/);
     expect(document.body.textContent).not.toMatch(/発熱|高い|低い|異常/);
+  });
+
+  /*
+   * 典拠：図/画面詳細図「連絡帳（クラス）画面」(8-1)（保護者へ出さない設定にした項目の列の見出しに「保護者には出していません」と添える）
+   * 記録の中身は同じ表の中に出したまま（職員は記録でき、この画面に出る）
+   */
+  it('保護者へ出さない設定の項目の列だけ、見出しに「保護者には出していません」を添える', async () => {
+    const setting = db.settings.find((x) => x.setting_key === 'contact.show_items')!;
+    const original = setting.setting_value;
+    try {
+      setting.setting_value = 'nap,meal,temperature,comment,photo,class'; // 排せつだけ外す
+      open('/staff/contact', teacher);
+      const toilet = await screen.findByRole('columnheader', { name: /排せつ/ }, { timeout: 3000 });
+      expect(toilet.textContent).toContain('保護者には出していません');
+      for (const name of [/体温/, /午睡/, /ひとこと・写真/, /園から/, /家庭から/]) {
+        expect(screen.getByRole('columnheader', { name }).textContent).not.toContain('保護者には出していません');
+      }
+      cleanup();
+
+      setting.setting_value = 'nap,meal,toilet,temperature,class'; // ひとことと写真を外す
+      open('/staff/contact', teacher);
+      const note = await screen.findByRole('columnheader', { name: /ひとこと・写真/ }, { timeout: 3000 });
+      expect(note.textContent).toContain('保護者には出していません');
+      expect(screen.getByRole('columnheader', { name: /排せつ/ }).textContent).not.toContain('保護者には出していません');
+    } finally {
+      setting.setting_value = original;
+    }
+  });
+
+  it('すべて出す設定（既定）では、どの列の見出しにも添えない', async () => {
+    open('/staff/contact', teacher);
+    await screen.findByRole('columnheader', { name: /排せつ/ }, { timeout: 3000 });
+    for (const th of screen.getAllByRole('columnheader')) expect(th.textContent).not.toContain('保護者には出していません');
   });
 
   it('保護者は開けない（職員の画面）', async () => {

@@ -201,6 +201,8 @@
 .contact-nap { font-size: var(--fs-body); font-weight: 600; margin: 0; }
 .contact-nap-note { font-size: var(--fs-small); margin: var(--sp-2) 0 0; }
 .contact-hidden { margin-left: var(--sp-2); }
+/* 連絡帳（クラス）画面の列の見出しでは、名前の下に折り返して添える */
+.contact-class-table th .contact-hidden { display: block; width: fit-content; margin-left: 0; margin-top: var(--sp-1); font-weight: 400; }
 /* 保護者の画面では、いちばん新しい行の印だけ、ひよこ黄で塗る（ホームの「きょうのようす」と同じ） */
 .guardian-shell .contact-timeline li:last-child::before { border-color: var(--g-ink); background: var(--g-yellow); }
 
