@@ -428,3 +428,14 @@ describe('グループ編成画面（GitHub Issue #172 の 4・5）', () => {
     expect(rowOfGroup().textContent).toContain('鈴木 浩之');
   });
 });
+
+describe('入力欄に残りの文字数を示す（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310）', () => {
+  it('職員：チャットの入力欄の下に「残り n 文字」を出し、4バイトの字も1文字と数える', async () => {
+    open('/staff/chat?room=8', teacher);
+    await settled();
+    await waitFor(() => expect(document.querySelector('.channel.current')?.textContent).toContain('村田 美咲の園とのやりとり'));
+    expect(screen.getByText('残り 1000 文字')).toBeTruthy();
+    fireEvent.change(composer(), { target: { value: '𠮷野' } });
+    expect(screen.getByText('残り 998 文字')).toBeTruthy();
+  });
+});

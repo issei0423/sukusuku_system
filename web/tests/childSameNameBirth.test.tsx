@@ -145,3 +145,18 @@ describe('園児情報の登録の確認画面で知らせる', () => {
     expect(screen.queryByText(/同じ氏名・生年月日の園児がいます/)).toBeNull();
   });
 });
+
+describe('園児情報入力画面：氏名の残りの文字数（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310）', () => {
+  it('氏名の下に「残り n 文字」を出し、4バイトの字も1文字と数えて50文字で止める', async () => {
+    open('/staff/children/new', admin);
+    await waitFor(() => expect((screen.getByLabelText('園児ID') as HTMLInputElement).value).toMatch(/^C\d+$/),
+      { timeout: 3000 });
+    const name = screen.getByLabelText('氏名') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: '𠮷'.repeat(49) } }); // UTF-16 では 98
+    expect(name.value).toBe('𠮷'.repeat(49));
+    expect(screen.getByText('残り 1 文字')).toBeTruthy();
+    fireEvent.change(name, { target: { value: '𠮷'.repeat(51) } });
+    expect(name.value).toBe('𠮷'.repeat(50));
+    expect(screen.getAllByText('残り 0 文字').length).toBeGreaterThan(0);
+  });
+});
