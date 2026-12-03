@@ -96,6 +96,39 @@ describe('園児の取消（GitHub Issue #279）', () => {
     expect(db.children.find((c) => c.child_id === 'C952')!.is_deleted).toBe(false);
   });
 
+  // 基本設計書「園児情報の取消（誤登録の削除）」(4-4)「連絡帳・日誌・午睡チェック・…のいずれの記録も紐づいていないこと」（GitHub Issue #421）。
+  // 家庭から・出来事・園から・写真に写った園児は web/tests/adminChecks.test.ts（PR #425）が確かめる。ここは、それが数えていない表だけ。
+  // Go 側は server/api_child_cancel_contact_test.go
+  describe('保護者が開いた時刻・午睡のねた・おきたが紐づく園児は、取り消せない（GitHub Issue #421）', () => {
+    const cases: [string, string, () => () => void][] = [
+      ['午睡チェックのねた・おきた', 'C967', () => {
+        const row = { ...db.napSleeps[0], child_id: 'C967' };
+        db.napSleeps.push(row);
+        return () => db.napSleeps.splice(db.napSleeps.indexOf(row), 1);
+      }],
+      ['連絡帳を保護者が開いた時刻', 'C965', () => {
+        const row = { ...db.contactReads[0], child_id: 'C965' };
+        db.contactReads.push(row);
+        return () => db.contactReads.splice(db.contactReads.indexOf(row), 1);
+      }],
+    ];
+    for (const [label, childId, add] of cases) {
+      it(`${label}が紐づく園児は、取り消せない。取り消せる園児の一覧にも出ない`, async () => {
+        await api.saveChild(admin, newChild(childId), 'create');
+        expect(await api.removableChildren(admin)).toContain(childId);
+        const undo = add();
+        try {
+          await expect(api.removeChild(admin, childId))
+            .rejects.toThrow('記録または保護者が紐づいている園児は取り消せません。在籍状態を変更してください。');
+          expect(db.children.find((c) => c.child_id === childId)!.is_deleted).toBe(false);
+          expect(await api.removableChildren(admin)).not.toContain(childId);
+        } finally {
+          undo();
+        }
+      });
+    }
+  });
+
   it('取り消すと、未使用の招待コードを失効させる', async () => {
     db.invitationCodes.push({ ...db.invitationCodes[0], invitation_code_id: 9901, code: 'CODE-J3-1', child_id: 'C952', status: '1' });
     await api.removeChild(admin, 'C952');
