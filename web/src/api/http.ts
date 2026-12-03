@@ -900,6 +900,15 @@ const contactApi = {
   nameCheck: (_u: SessionUser, input: { child_ids?: string[]; class_id?: number; text: string }) =>
     post<{ names: string[] }>('/api/contact/name-check', input),
   contactPhrases: (_u: SessionUser, scope: Phrase['phrase_scope']) => get<Phrase[]>(`/api/phrases${qs({ scope })}`),
+  /* 設定画面の「定型文・雛形」（詳細設計書「定型文」(4-10 (4))・「日誌の雛形」(4-10 (5))。名前はモック（api/mock.ts の phraseSettingsApi）と同じ） */
+  savePhrase: (_u: SessionUser, input: { phrase_id?: number; phrase_scope: Phrase['phrase_scope']; body: string; updated_at?: string }) =>
+    post<Phrase>('/api/phrases', input),
+  orderPhrases: (_u: SessionUser, scope: Phrase['phrase_scope'], ids: number[]) =>
+    post<Phrase[]>('/api/phrases/order', { phrase_scope: scope, phrase_ids: ids }),
+  deletePhrase: (_u: SessionUser, phraseId: number) => del<{ ok: true }>(`/api/phrases/${phraseId}`),
+  saveDiaryTemplate: (_u: SessionUser, input: { diary_template_id?: number; record_type: DiaryTemplate['record_type']; template_name: string; body: string; updated_at?: string }) =>
+    post<DiaryTemplate>('/api/diaries/templates', input),
+  deleteDiaryTemplate: (_u: SessionUser, templateId: number) => del<{ ok: true }>(`/api/diaries/templates/${templateId}`),
   /* 文章の下書き（AI）（詳細設計書「経路」(8-2)。名前はモック（api/mock.ts の aiApi）と同じ） */
   aiStatus: (_u: SessionUser, target: AiTarget) =>
     get<{ available: boolean }>(`/api/ai/status${qs({ child_id: target.child_id, class_id: target.class_id })}`),

@@ -105,6 +105,14 @@
 }
 .settings-choice:has(input:checked) { border-color: var(--c-link); background: var(--c-primary-soft); }
 .settings-diff { margin: 0 0 var(--sp-2); padding-left: 1.2em; }
+/* 定型文・雛形の区画（GitHub Issue #302）。【仮置き】行の並べ方（web/仮置き値.md「設定画面の定型文・雛形の並べ方」） */
+.settings-phrase-scope { display: grid; gap: var(--sp-2); justify-items: start; }
+.settings-phrase-scope h3 { margin: 0; }
+.settings-phrase-list { display: grid; gap: var(--sp-2); width: 100%; margin: 0; padding: 0; list-style: none; }
+.settings-phrase-list li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: space-between;
+  padding-bottom: var(--sp-2); border-bottom: 1px solid var(--c-border-weak); }
+.settings-phrase-body { flex: 1 1 16em; overflow-wrap: anywhere; }
+.settings-phrase-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .settings-save { margin-top: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--c-border-weak); }
 /* 保存したことの知らせ：左に太い線。字で「保存しました」と書くので、色だけには頼らない */
 .settings-saved { margin: 0 0 var(--sp-4); padding-left: var(--sp-3); border-left: 4px solid var(--c-link); font-weight: 700; }

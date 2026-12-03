@@ -373,13 +373,15 @@ type DiaryTemplate struct {
 	TemplateName    string `json:"template_name"`
 	Body            string `json:"body"`
 	IsDeleted       bool   `json:"is_deleted"`
+	// 版。設定画面で直すときに、読んだ版を送り返す（詳細設計書「日誌の雛形」(4-10 (5))。server/api_settings_phrases.go）
+	UpdatedAt string `json:"updated_at"`
 }
 
 func (a *app) handleDiaryTemplates(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireStaff(w, r); !ok {
 		return
 	}
-	rows, err := a.db.Query(`SELECT diary_template_id, record_type, template_name, body, is_deleted
+	rows, err := a.db.Query(`SELECT diary_template_id, record_type, template_name, body, is_deleted, updated_at
 	                           FROM m_diary_template WHERE is_deleted = 0 ORDER BY diary_template_id`)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "雛形を取得できませんでした")
@@ -389,7 +391,7 @@ func (a *app) handleDiaryTemplates(w http.ResponseWriter, r *http.Request) {
 	out := []DiaryTemplate{}
 	for rows.Next() {
 		var t DiaryTemplate
-		if rows.Scan(&t.DiaryTemplateID, &t.RecordType, &t.TemplateName, &t.Body, &t.IsDeleted) == nil {
+		if rows.Scan(&t.DiaryTemplateID, &t.RecordType, &t.TemplateName, &t.Body, &t.IsDeleted, &t.UpdatedAt) == nil {
 			out = append(out, t)
 		}
 	}

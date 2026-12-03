@@ -3,8 +3,9 @@
  * 典拠：詳細設計書「設定画面（管理者）」(2-14)・「設定」(4-10)、決めたこと D-15
  *
  * 経路は /staff/admin/settings（クエリ tab）。管理者だけ（一般がアドレスから開いたら職員ダッシュボードへ戻す。App.tsx の RequireAdmin）。
- * 区画は連絡帳・AI・そのほかの設定値（段14a）。定型文と雛形・クラスの区画は別の点で足す。通知の区画は、Web Push を作ると決まる
+ * 区画は連絡帳・AI・そのほかの設定値（段14a）と、定型文・日誌の雛形（GitHub Issue #302）。クラスの区画は別の点で足す。通知の区画は、Web Push を作ると決まる
  * まで（push_available が偽のあいだ）出さない（2-14 (4)）。区画は1つの画面に並べ、「保存する」は1つ（SettingsForm）。
+ * 定型文・雛形は1件ずつ保存する区画なので（2-14 (1) の表）、まとめて保存するフォームの外に置く（PhraseSettings・TemplateSettings）。
  *
  * 設定は GET /api/settings で読み、入力（SettingsForm）には読んだ値を渡す。保存したら応答（新しい値と read_at）に入れ替え、
  * ほかの管理者が先に変えていたら（409）読み直して、その旨を出す。
@@ -18,6 +19,8 @@ import { Alert, ErrorBox, Loading } from '../../../components/ui';
 import { notify } from '../../../components/feedback';
 import { AI_TEXT } from '../../../messages';
 import SettingsForm from './SettingsForm';
+import PhraseSettings from './PhraseSettings';
+import TemplateSettings from './TemplateSettings';
 
 export default function SettingsScreen() {
   const { user } = useSession();
@@ -55,6 +58,8 @@ export default function SettingsScreen() {
         : !view ? <Loading />
           : <SettingsForm key={`${view.read_at}#${version}`} view={view} onSaved={(v) => { setNotice(null); setSaved(true); setLatest(v); setVersion((n) => n + 1); notify(AI_TEXT.saved); }}
             onEdit={() => setSaved(false)} onConflict={(m) => void reload(m)} />}
+      <PhraseSettings />
+      <TemplateSettings />
     </div>
   );
 }

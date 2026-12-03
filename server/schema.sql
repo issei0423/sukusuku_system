@@ -230,7 +230,10 @@ CREATE TABLE m_diary_template (
   record_type       TEXT    NOT NULL CHECK (record_type IN ('1','2','3','4')),
   template_name     TEXT    NOT NULL,
   body              TEXT    NOT NULL,
-  is_deleted        INTEGER NOT NULL DEFAULT 0
+  is_deleted        INTEGER NOT NULL DEFAULT 0,
+  -- 版。設定画面で直すときに、ほかの管理者の変更を見つける（詳細設計書「日誌の雛形」(4-10 (5))）。
+  -- 既存のデータベースには db_diary.go が同じ定義で足す
+  updated_at        TEXT    NOT NULL DEFAULT '2026-04-01T09:00:00'
 );
 
 CREATE TABLE t_diary_attachment (
