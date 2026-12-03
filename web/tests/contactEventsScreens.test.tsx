@@ -201,3 +201,21 @@ describe('午睡チェック画面：ねた・おきたを直す', () => {
     await within(row).findByRole('button', { name: '吉田 心春のねた' }, { timeout: 3000 });
   });
 });
+
+describe('連絡帳（クラス）画面：保護者へ出さない項目の列の見出し（図/画面詳細図「連絡帳（クラス）画面」(8-1)。GitHub Issue #423）', () => {
+  it('保護者へ出さない設定の項目の列の見出しに「保護者には出していません」を添え、出す項目には添えない', async () => {
+    const setting = db.settings.find((s) => s.setting_key === 'contact.show_items')!;
+    const saved = setting.setting_value;
+    setting.setting_value = 'nap,meal,temperature,comment,class'; // 排せつと写真を外す
+    try {
+      open('/staff/contact', teacher);
+      const toilet = await screen.findByRole('columnheader', { name: /排せつ/ });
+      expect(toilet.textContent).toContain('保護者には出していません');
+      expect(screen.getByRole('columnheader', { name: /体温/ }).textContent).not.toContain('保護者には出していません');
+      // ひとことは出しているので、写真だけ外しても「ひとこと・写真」の列には添えない
+      expect(screen.getByRole('columnheader', { name: /ひとこと・写真/ }).textContent).not.toContain('保護者には出していません');
+    } finally {
+      setting.setting_value = saved;
+    }
+  });
+});

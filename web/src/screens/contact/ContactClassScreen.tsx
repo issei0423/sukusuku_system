@@ -18,7 +18,7 @@
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, settingText } from '../../api/client';
 import type { ContactClassRow, ContactClassView, ContactEvent, ContactEventInput, HomeState, MealAmount } from '../../api/shapes';
 import { useSession } from '../../session';
 import { useAsync, AUTO_REFRESH_MS } from '../../hooks';
@@ -133,6 +133,17 @@ function MealCell({ row, slot, canRecord, tentative, busy, onRecord, onCorrect, 
       {recorded?.corrected_at && <span className="muted contact-pick-note">訂正しました（{formatHM(recorded.corrected_at)}）</span>}
     </div>
   );
+}
+
+/**
+ * 保護者へ出さない設定にした項目（contact.show_items で外した項目）の列の見出しに添える印。
+ * 職員は記録でき、この画面にも出るが、保護者の画面には出ないことを示す（図/画面詳細図「連絡帳（クラス）画面」(8-1)。GitHub Issue #423）。
+ * 列が2つの項目を持つとき（ひとこと・写真）は、両方とも外したときだけ添える。片方だけのときに列ごと出していないと読めないようにする
+ */
+function hiddenNote(...items: string[]) {
+  const shown = settingText('contact.show_items', 'nap,meal,toilet,temperature,comment,photo,class').split(',').map((v) => v.trim());
+  if (!items.every((i) => !shown.includes(i))) return null;
+  return <span className="tag tag-plain contact-hidden">保護者には出していません</span>;
 }
 
 export default function ContactClassScreen() {
@@ -401,11 +412,11 @@ export default function ContactClassScreen() {
                   <tr>
                     <th ref={childColumn} scope="col" className="contact-col-child">園児</th>
                     <th scope="col" className="contact-col-home">家庭から</th>
-                    <th scope="col" className="contact-col-meal">{slotLabel(slot)}</th>
-                    <th scope="col" className="contact-col-toilet">排せつ</th>
-                    <th scope="col" className="contact-col-temp">体温</th>
-                    <th scope="col">午睡</th>
-                    <th scope="col">ひとこと・写真</th>
+                    <th scope="col" className="contact-col-meal">{slotLabel(slot)}{hiddenNote('meal')}</th>
+                    <th scope="col" className="contact-col-toilet">排せつ{hiddenNote('toilet')}</th>
+                    <th scope="col" className="contact-col-temp">体温{hiddenNote('temperature')}</th>
+                    <th scope="col">午睡{hiddenNote('nap')}</th>
+                    <th scope="col">ひとこと・写真{hiddenNote('comment', 'photo')}</th>
                     <th scope="col" className="contact-col-facility">園から</th>
                   </tr>
                 </thead>
