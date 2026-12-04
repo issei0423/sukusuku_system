@@ -2205,18 +2205,118 @@ test.describe('設定画面（サーバB）', () => {
 
   /* 典拠：要件定義書「園が変える設定」(4-1-4 (5))・「品質要求一覧」(7-1 No.7)、基本設計書「設定マスタ（m_setting）」(5-9)、図/画面詳細図 (7-10) 項目12・13、詳細設計書 (2-14 (1)・(7))・(4-10 (2)・(3)) */
   test('07-064 そのほかの設定値：値を変える', async ({ page }) => {
+    const border = logBorder();
+    const adminStaffId = String(sqlValue('SELECT s.staff_id FROM m_staff s JOIN m_account a ON a.account_id = s.account_id WHERE lower(a.email) = lower(?)', ACCOUNTS.admin.email));
+    const chatBefore = Number(sqlValue('SELECT COUNT(*) FROM t_chat_message'));
     await login(page, 'admin');
     await openSettings(page);
+    // 変える前の値は、いまの値を読む（自動ログアウトの既定は 2026-12-04 に 30→0 に変わった。#434。前提の値が変わっただけで、期待は変えない）
+    const keys = {
+      age0: { key: 'nap.interval_minutes.age0', label: '午睡のチェック間隔（0歳児）', want: '3' },
+      range: { key: 'nap.time_range', label: '午睡の時間帯', want: '12:30-15:30' },
+      logout: { key: 'ui.auto_logout_minutes', label: '自動ログアウトまでの無操作の時間', want: '60' },
+      diary: { key: 'paging.diary_per_page', label: '日誌一覧の1ページの件数', want: '20' },
+    } as const;
+    const before = Object.fromEntries(Object.entries(keys).map(([n, k]) => [n, settingValue(k.key)])) as Record<keyof typeof keys, string | undefined>;
+    expect.soft(before.age0, '前提：午睡のチェック間隔（0歳児）は 5').toBe('5');
+    expect.soft(before.range, '前提：午睡の時間帯は 13:00-15:00').toBe('13:00-15:00');
+    expect.soft(before.diary, '前提：日誌一覧の1ページの件数は 50').toBe('50');
+    expect(before.logout, '前提：自動ログアウトは 60 ではない').not.toBe('60');
+    for (const k of Object.values(keys)) await expect(otherSettingField(page, new RegExp(esc(k.label))).first(), `「${k.label}」（${k.key}）の欄`).toBeVisible({ timeout: 5_000 });
+    for (const k of Object.values(keys)) await otherSettingField(page, new RegExp(esc(k.label))).first().fill(k.want);
+    await mainOf(page).getByRole('button', { name: '保存する' }).first().click();
+    const d = page.getByRole('dialog', { name: /保存/ });
+    await expect(d, '①確認ダイアログが出る').toBeVisible();
+    await expect.soft(d.getByRole('listitem'), '①確認ダイアログに4つのキーが並ぶ').toHaveCount(4);
+    for (const [n, k] of Object.entries(keys)) {
+      await expect.soft(d, `①${k.label} の変更の前後`).toContainText(new RegExp(`${esc(k.label)}：\\s*${esc(before[n as keyof typeof keys] ?? '')}[^→]*→\\s*${esc(k.want)}`));
+    }
+    await d.getByRole('button', { name: '保存する' }).click();
+    await expect(d).toHaveCount(0, { timeout: 15_000 });
+    await expect.soft(page.getByText(MSG.saved).first(), '①保存すると「保存しました。」').toBeVisible();
+    for (const k of Object.values(keys)) await waitFor(async () => settingValue(k.key), k.want);
+    for (const k of Object.values(keys)) {
+      expect.soft(settingValue(k.key), `②SQL：${k.key}`).toBe(k.want);
+      expect.soft(String(sqlValue('SELECT updated_staff_id FROM m_setting WHERE setting_key = ?', k.key)), `②${k.key} の updated_staff_id が管理者A`).toBe(adminStaffId);
+    }
+    const logs1 = logsAfter(border).filter((l) => l.function_type === '9' && l.operation_type === '2');
+    expect.soft(logs1.length, '②操作ログにキーごとの 9:2 の行（4行）').toBe(4);
+    for (const [n, k] of Object.entries(keys)) {
+      const row = logs1.find((l) => (l.after_value ?? '').includes(`"${k.key}"`));
+      expect.soft(row, `②操作ログに ${k.key} の行`).toBeDefined();
+      expect.soft(row?.before_value ?? '', `②${k.key} の前の値`).toContain(before[n as keyof typeof keys] ?? '');
+      expect.soft(row?.after_value ?? '', `②${k.key} の後の値`).toContain(k.want);
+    }
+    const view = await pageApi(page, 'GET', '/api/settings');
+    const apiValue = (key: string) => (view.json as { settings?: { setting_key: string; setting_value: string }[] } | null)?.settings?.find((s) => s.setting_key === key)?.setting_value;
+    for (const k of Object.values(keys)) expect.soft(apiValue(k.key), `③GET /api/settings の ${k.key}`).toBe(k.want);
+
+    // ②の操作：1歳児の間隔を 10→12（既定 10 より長い）
+    const age1 = { key: 'nap.interval_minutes.age1', label: '午睡のチェック間隔（1歳児）' };
+    expect.soft(settingValue(age1.key), '前提：午睡のチェック間隔（1歳児）は 10').toBe('10');
+    const border2 = logBorder();
+    await otherSettingField(page, new RegExp(esc(age1.label))).first().fill('12');
+    await mainOf(page).getByRole('button', { name: '保存する' }).first().click();
+    await expect(d, '④確認ダイアログが出る').toBeVisible();
+    await expect.soft(d, '④既定より長い間隔の注意が添えられる').toContainText(MSG.longInterval);
+    await d.getByRole('button', { name: '保存する' }).click();
+    await expect(d, '④止めずに保存できる').toHaveCount(0, { timeout: 15_000 });
+    await waitFor(async () => settingValue(age1.key), '12');
+    expect.soft(settingValue(age1.key), '④SQL：age1＝12').toBe('12');
+    expect.soft(logsAfter(border2).filter((l) => l.function_type === '9' && l.operation_type === '2').length, '④操作ログの 9:2 は age1 の1行').toBe(1);
+    // ⑤保護者へは知らせない（通知の仕組みは無い。push_available が偽で、チャットにも新しい発信が増えない）
+    expect.soft((view.json as { push_available?: boolean } | null)?.push_available, '⑤push_available が偽').toBe(false);
+    expect.soft(Number(sqlValue('SELECT COUNT(*) FROM t_chat_message')), '⑤チャットに新しい発信が増えない').toBe(chatBefore);
+    await otherSettingField(page, new RegExp(esc(age1.label))).first().scrollIntoViewIfNeeded();
     await evidence(page, '07-064');
-    await requireSection(page, 'そのほかの設定値', 'そのほかの設定値（午睡のチェック間隔・午睡の時間帯・自動ログアウト・1ページの件数）');
   });
 
   /* 典拠：詳細設計書「設定画面（管理者）」(2-14 (1))・「設定」(4-10 (2))、要件定義書「同時編集の扱い」(4-1-4 (3)) */
-  test('07-065 ほかの管理者が先に変えた', async ({ page }) => {
-    await login(page, 'admin');
-    await openSettings(page);
-    await evidence(page, '07-065');
-    await requireSection(page, 'そのほかの設定値', 'そのほかの設定値（承認待ちの滞留を示す日数）');
+  test('07-065 ほかの管理者が先に変えた', async ({ page, browser }) => {
+    const key = 'approval.warn_days';
+    const label = '承認待ちの滞留を示す日数';
+    const b = await newWindow(browser);
+    try {
+      // 管理者A（page）と管理者B（別の窓）が、別の文脈で「そのほかの設定値」を開く
+      await login(page, 'admin');
+      await openSettings(page);
+      await loginWith(b.page, 'staff', ACCOUNTS.admin2.email, passwordOf('admin2'));
+      await openSettings(b.page);
+      const fieldA = otherSettingField(page, new RegExp(esc(label))).first();
+      const fieldB = otherSettingField(b.page, new RegExp(esc(label))).first();
+      await expect(fieldA, `管理者A：「${label}」（${key}）の欄`).toBeVisible({ timeout: 5_000 });
+      await expect(fieldB, `管理者B：「${label}」（${key}）の欄`).toBeVisible({ timeout: 5_000 });
+      expect.soft(settingValue(key), '前提：承認待ちの滞留を示す日数は 3').toBe('3');
+      const adminBStaffId = String(sqlValue('SELECT s.staff_id FROM m_staff s JOIN m_account a ON a.account_id = s.account_id WHERE lower(a.email) = lower(?)', ACCOUNTS.admin2.email));
+      const adminBAccountId = accountIdOf(ACCOUNTS.admin2.email);
+      // 読んだ時刻（read_at）は秒までなので、Bが変えるのを、Aが読んだ秒より後にする
+      await page.waitForTimeout(1_500);
+      const border = logBorder();
+      // 管理者B が 3→4 にして保存
+      await fieldB.fill('4');
+      await saveSettings(b.page);
+      await waitFor(async () => settingValue(key), '4');
+      expect(settingValue(key), '前提：管理者B の保存で 4').toBe('4');
+      // 管理者A が同じ欄を 3→5 にして保存
+      await fieldA.fill('5');
+      await mainOf(page).getByRole('button', { name: '保存する' }).first().click();
+      const d = page.getByRole('dialog', { name: /保存/ });
+      await expect(d).toBeVisible();
+      await d.getByRole('button', { name: '保存する' }).click();
+      await expect.soft(mainOf(page).getByText(MSG.conflict).first(), '①管理者A に「ほかの管理者が設定を変えました。読み直してから変えてください。」が出る').toBeVisible({ timeout: 10_000 });
+      await page.waitForTimeout(800);
+      expect.soft(settingValue(key), '①保存されない（SQL：approval.warn_days＝4）').toBe('4');
+      expect.soft(String(sqlValue('SELECT updated_staff_id FROM m_setting WHERE setting_key = ?', key)), '①最後に変えたのは管理者B').toBe(adminBStaffId);
+      await expect.soft(otherSettingField(page, new RegExp(esc(label))).first(), '②読み直すと4が出る').toHaveValue('4');
+      const logs = logsAfter(border).filter((l) => l.function_type === '9' && l.operation_type === '2');
+      expect.soft(logs.length, '③操作ログの 9:2 は管理者B の1行だけ').toBe(1);
+      expect.soft(logs[0]?.account_id, '③その1行の操作者は管理者B').toBe(adminBAccountId);
+      expect.soft(logs[0]?.after_value ?? '', '③その1行は 4').toContain('4');
+      await mainOf(page).getByText(MSG.conflict).first().scrollIntoViewIfNeeded();
+      await evidence(page, '07-065');
+    } finally {
+      await b.context.close();
+    }
   });
 
   /* 典拠：要件定義書「操作ログの参照」(4-1-4 (2))、基本設計書「一覧表示とページング」(3-7)・「設定マスタ（m_setting）」(5-9)・「操作ログ（t_operation_log）」(5-9)、図/画面詳細図 (7-9) 項目8・9 */
