@@ -30,6 +30,7 @@ import (
  *
  *   - ログインを保つ上限（expiresAt）… ログインした時刻から数える。操作を続けていても、過ぎたら切る
  *   - 自動ログアウト（idleLogout）… 職員の画面に限り、最後の操作から ui.auto_logout_minutes を過ぎたら切る。
+ *     既定では行わない（0・未設定。Issue #434。2026-12-04 持ち主の判断）。園が分を入れたときだけ働く
  *     記憶を付けた職員にも課す（同上「自動ログアウトを優先する」）。保護者には課さない
  *     （基本設計書「システムの利用方法」(2-2)・「ログイン」(4-3)）
  *
@@ -206,7 +207,8 @@ func countsAsOperation(r *http.Request) bool {
 /*
 sessionAccount は、要求のセッションがいま使えるかを判定し、そのアカウントを返す。期限を延ばすことはしない（requireLogin が行う）。
 
-職員の画面は、最後の操作から ui.auto_logout_minutes を過ぎたら切る（自動ログアウト）。設定を変えたら、
+職員の画面は、ui.auto_logout_minutes が 1 以上のときだけ、最後の操作からその分を過ぎたら切る（自動ログアウト）。
+0・未設定（既定）は切らない（Issue #434。2026-12-04 持ち主の判断）。設定を変えたら、
 ログイン中のセッションにもその場で効く。ただし、その職員が開始した午睡チェックが実施中のあいだは切らない。
 実施が終わったら（終了の操作・時間帯の終わりでの自動の解除）、終わった時刻から数え直す。要件定義書「午睡チェック中の例外」
 (4-1-4 (4)) の「以後は通常の自動ログアウトが適用される」による。実施中に操作が無くても、終わった直後に切れることはない
@@ -220,9 +222,14 @@ func (a *app) sessionAccount(r *http.Request) (int64, bool) {
 	if !sess.idleLogout {
 		return sess.accountID, true
 	}
+	limit := a.idleLimit()
+	if limit <= 0 {
+		// 自動ログアウトは既定では行わない（ui.auto_logout_minutes が 0・未設定）。ログインを保つ上限（expiresAt）だけで切れる
+		return sess.accountID, true
+	}
 	at := a.sessions.now()
 	// 最後の操作から時間内なら、午睡チェックの実施を確かめるまでもなく使える（要求のたびにデータベースを引かない）
-	if !at.After(sess.lastActiveAt.Add(a.idleLimit())) {
+	if !at.After(sess.lastActiveAt.Add(limit)) {
 		return sess.accountID, true
 	}
 	deadline, napActive := a.idleDeadline(sess, at)
@@ -233,9 +240,11 @@ func (a *app) sessionAccount(r *http.Request) (int64, bool) {
 	return 0, false
 }
 
-// idleLimit は、自動ログアウトまでの無操作の時間（ui.auto_logout_minutes）
+// idleLimit は、自動ログアウトまでの無操作の時間（ui.auto_logout_minutes）。0 以下は「自動ログアウトをしない」（既定）。
+// 典拠：基本設計書「ログイン」(4-3)・設定マスタ ui.auto_logout_minutes、Issue #434（2026-12-04 持ち主の判断）。
+// 共用のタブレットは子どもの手の届かない所に置く運用を前提とし、園が使いたいときだけ分を入れる
 func (a *app) idleLimit() time.Duration {
-	return time.Duration(a.settingInt("ui.auto_logout_minutes", 30)) * time.Minute
+	return time.Duration(a.settingInt("ui.auto_logout_minutes", 0)) * time.Minute
 }
 
 /*

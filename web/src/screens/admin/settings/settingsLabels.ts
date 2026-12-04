@@ -26,7 +26,7 @@ export const OTHER_SETTINGS: Record<string, OtherSettingLabel> = {
   'auth.lock_minutes': { label: 'ロックの待機時間', unit: '分', kind: 'int', hint: '1〜1440' },
   'auth.remember_days': { label: 'ログイン情報を覚えておく日数', unit: '日', kind: 'int', hint: '1〜90' },
   'auth.temp_password_hours': { label: '一時パスワードの有効時間', unit: '時間', kind: 'int', hint: '1〜168' },
-  'ui.auto_logout_minutes': { label: '自動ログアウトまでの無操作の時間', unit: '分', kind: 'int', hint: '5〜120' },
+  'ui.auto_logout_minutes': { label: '自動ログアウトまでの無操作の時間', unit: '分', kind: 'int', hint: '0 または 5〜120（0 は自動でログアウトしない）' },
   'ui.diary_lock_minutes': { label: '日誌の編集ロックの無操作の時間', unit: '分', kind: 'int', hint: '5〜60' },
   'scope.handover_grace_days': { label: '職員の引き継ぎ猶予期間', unit: '日', kind: 'int', hint: '1〜90' },
   'scope.guardian_grace_days': { label: '保護者の猶予期間', unit: '日', kind: 'int', hint: '1〜90' },

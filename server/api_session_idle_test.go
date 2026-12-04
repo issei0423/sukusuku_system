@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -30,6 +31,13 @@ func useFakeClock(a *app, start time.Time) *fakeClock {
 	c := &fakeClock{t: start}
 	a.sessions.now = func() time.Time { return c.t }
 	return c
+}
+
+// setAutoLogoutMinutes は、自動ログアウトの設定（ui.auto_logout_minutes）を変える。
+// 既定は 0（行わない）なので、切れる動きを確かめるテストは、園が分を入れた形にしてから始める（Issue #434）
+func setAutoLogoutMinutes(t *testing.T, a *app, minutes int) {
+	t.Helper()
+	mustExec(t, a, `UPDATE m_setting SET setting_value = ? WHERE setting_key = 'ui.auto_logout_minutes'`, strconv.Itoa(minutes))
 }
 
 // idleTestStart は、試しに使う時刻。1年先の日の 13:05（午睡の時間帯 13:00-15:00 の中）
@@ -80,6 +88,7 @@ func loginRemember(t *testing.T, h http.Handler, email, entrance string, remembe
 func TestStaffAutoLogoutCountsFromLastOperation(t *testing.T) {
 	a, h := newTestApp(t)
 	clock := useFakeClock(a, idleTestStart())
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
 
 	// ログインから20分後と40分後に操作する。ログインから数えるなら、40分後には切れている
@@ -106,6 +115,7 @@ func TestStaffAutoLogoutCountsFromLastOperation(t *testing.T) {
 func TestAutoRefreshDoesNotExtendSession(t *testing.T) {
 	a, h := newTestApp(t)
 	clock := useFakeClock(a, idleTestStart())
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	refreshing := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
 	operating := loginAs(a, 5, "staff") // 同じ職員の別の端末。こちらは操作として送る
 
@@ -154,6 +164,7 @@ func TestNapCheckKeepsStarterLoggedIn(t *testing.T) {
 	a, h := newTestApp(t)
 	start := idleTestStart()
 	clock := useFakeClock(a, start)
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	day := start.Format("2006-01-02")
 
 	teacher := login(t, h, "suzuki@hoiku.example.jp", "pass1234", "staff") // S003。さくら組の担任
@@ -181,6 +192,7 @@ func TestNapCheckEndedRestartsAutoLogout(t *testing.T) {
 	a, h := newTestApp(t)
 	start := idleTestStart()
 	clock := useFakeClock(a, start)
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	day := start.Format("2006-01-02")
 
 	teacher := login(t, h, "suzuki@hoiku.example.jp", "pass1234", "staff")
@@ -221,6 +233,7 @@ func TestGuardianHasNoAutoLogout(t *testing.T) {
 func TestStaffRememberStillAutoLogout(t *testing.T) {
 	a, h := newTestApp(t)
 	clock := useFakeClock(a, idleTestStart())
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 
 	// 記憶を付けた職員にも自動ログアウトを課す（要件定義書「自動ログアウトを優先する」）
 	remembered := loginRemember(t, h, "kubota@hoiku.example.jp", "staff", true)
@@ -232,5 +245,83 @@ func TestStaffRememberStillAutoLogout(t *testing.T) {
 	plain := loginRemember(t, h, "suzuki@hoiku.example.jp", "staff", false)
 	if plain.MaxAge != 0 || !plain.Expires.IsZero() {
 		t.Fatalf("記憶を付けない職員の Cookie に期限が付いている (MaxAge=%d, Expires=%v)", plain.MaxAge, plain.Expires)
+	}
+}
+
+/*
+ * 自動ログアウトは既定では行わない（Issue #434。2026-12-04 持ち主の判断）。共用のタブレットは子どもの手の届かない所に置く運用を
+ * 前提とし、設定 ui.auto_logout_minutes に分を入れた園だけが切る。0 または未設定は「しない」。
+ * 典拠：基本設計書「ログイン」(4-3)・設定マスタ ui.auto_logout_minutes
+ */
+func TestStaffAutoLogoutIsOffByDefault(t *testing.T) {
+	a, h := newTestApp(t)
+	clock := useFakeClock(a, idleTestStart())
+
+	// デモデータの既定は 0
+	var v string
+	if err := a.db.QueryRow(`SELECT setting_value FROM m_setting WHERE setting_key = 'ui.auto_logout_minutes'`).Scan(&v); err != nil || v != "0" {
+		t.Fatalf("ui.auto_logout_minutes の既定 = %q (err=%v), want 0", v, err)
+	}
+
+	// 記憶を付けない職員は、3時間操作しなくても切れない。期限は返さず、画面も予告を出さない
+	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
+	clock.advance(3 * time.Hour)
+	expectGet(t, h, c, "/api/me", true, http.StatusOK)
+	st := getSessionStatus(t, h, c)
+	if st.AutoLogout || st.NapExempt || st.ExpiresAt != nil || st.RemainingSeconds != nil {
+		t.Fatalf("既定の職員の期限 = %+v, want 自動ログアウトなし", st)
+	}
+
+	// 「続ける」を押しても同じ（期限を返さない）
+	rec := send(t, h, c, "POST", "/api/session/extend", "")
+	expectStatus(t, rec, http.StatusOK)
+	if st := decodeSessionStatus(t, rec.Body.Bytes()); st.AutoLogout || st.ExpiresAt != nil {
+		t.Fatalf("続けるの応答 = %+v, want 自動ログアウトなし", st)
+	}
+
+	// ログインを保つ上限（記憶の保存期間 30 日）だけは働く。自動ログアウトを止めても、ログインしっぱなしにはならない
+	clock.advance(30 * 24 * time.Hour)
+	expectGet(t, h, c, "/api/me", false, http.StatusUnauthorized)
+}
+
+// 自動ログアウトを行わない設定でも、午睡チェックの実施中かは返す。画面のログアウトを止める窓がこれを使う（StaffLayout）
+func TestSessionStatusKeepsNapExemptWhenAutoLogoutIsOff(t *testing.T) {
+	a, h := newTestApp(t)
+	start := idleTestStart()
+	useFakeClock(a, start)
+	day := start.Format("2006-01-02")
+	teacher := login(t, h, "suzuki@hoiku.example.jp", "pass1234", "staff") // S003
+	if _, err := a.db.Exec(`INSERT INTO t_nap_session (class_id, session_date, started_staff_id, started_at, is_auto_closed)
+		VALUES (1, ?, 'S003', ?, 0)`, day, day+"T13:05:00"); err != nil {
+		t.Fatal(err)
+	}
+	st := getSessionStatus(t, h, teacher)
+	if st.AutoLogout || !st.NapExempt || st.ExpiresAt != nil || st.RemainingSeconds != nil {
+		t.Fatalf("実施中の期限 = %+v, want auto_logout=false, nap_exempt=true", st)
+	}
+	// 実施を開始していない職員は、nap_exempt も偽
+	admin := login(t, h, "nishida@hoiku.example.jp", "pass1234", "staff")
+	if st := getSessionStatus(t, h, admin); st.AutoLogout || st.NapExempt {
+		t.Fatalf("実施を開始していない職員の期限 = %+v, want すべて偽", st)
+	}
+}
+
+func TestStaffAutoLogoutZeroMeansOff(t *testing.T) {
+	a, h := newTestApp(t)
+	clock := useFakeClock(a, idleTestStart())
+	setAutoLogoutMinutes(t, a, 30)
+	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
+
+	// 30分に設定している園は、30分を過ぎたら切れる
+	clock.advance(30*time.Minute + time.Second)
+	expectGet(t, h, c, "/api/me", true, http.StatusUnauthorized)
+
+	// 設定を 0 に戻すと、ログイン中のセッションにもその場で効く（切るのをやめる）
+	c = login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
+	setAutoLogoutMinutes(t, a, 0)
+	clock.advance(2 * time.Hour)
+	expectGet(t, h, c, "/api/me", true, http.StatusOK)
+	if st := getSessionStatus(t, h, c); st.AutoLogout {
+		t.Fatalf("設定 0 の期限 = %+v, want 自動ログアウトなし", st)
 	}
 }

@@ -484,7 +484,7 @@ INSERT INTO m_setting (setting_key, setting_value, description, updated_staff_id
  ('auth.lock_minutes','30','ロックの待機時間（分）','S001','2026-04-01T09:00:00'),
  ('auth.remember_days','30','ログイン情報の記憶の保存期間（日）','S001','2026-04-01T09:00:00'),
  ('auth.temp_password_hours','48','一時パスワードの有効期限（時間）','S001','2026-04-01T09:00:00'),
- ('ui.auto_logout_minutes','30','自動ログアウトまでの無操作時間（分）','S001','2026-04-01T09:00:00'),
+ ('ui.auto_logout_minutes','0','自動ログアウトまでの無操作時間（分。0 は行わない）','S001','2026-04-01T09:00:00'),
  ('ui.diary_lock_minutes','15','編集ロックの無操作時間（分）','S001','2026-04-01T09:00:00'),
  ('scope.handover_grace_days','14','引き継ぎ猶予期間（日）','S001','2026-04-01T09:00:00'),
  ('scope.fiscal_year_update_date','04-01','年度更新の実行日','S001','2026-04-01T09:00:00'),

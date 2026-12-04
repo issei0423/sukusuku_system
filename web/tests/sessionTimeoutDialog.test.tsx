@@ -65,12 +65,24 @@ function renderPage(user: SessionUser) {
 
 const dialog = () => screen.queryByRole('alertdialog');
 
+/**
+ * 自動ログアウトの設定（ui.auto_logout_minutes）。既定は 0（行わない。Issue #434）なので、
+ * 予告を出す動きは、園が30分を入れた形で確かめる。終わったら既定へ戻す
+ */
+function setAutoLogoutMinutes(minutes: number): void {
+  const row = db.settings.find((s) => s.setting_key === 'ui.auto_logout_minutes');
+  if (!row) throw new Error('ui.auto_logout_minutes が無い');
+  row.setting_value = String(minutes);
+}
+
 beforeEach(() => {
+  setAutoLogoutMinutes(30);
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: at('18:00') });
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  setAutoLogoutMinutes(0);
 });
 
 describe('切れる2分前の予告と「続ける」', () => {
@@ -198,6 +210,14 @@ describe('出さないとき', () => {
     } finally {
       db.napSessions.splice(db.napSessions.indexOf(nap), 1);
     }
+  });
+
+  it('自動ログアウトを行わない設定（既定。Issue #434）なら、職員にも出さない', async () => {
+    setAutoLogoutMinutes(0);
+    await settle(api.login(teacher.email, 'pass1234', 'staff'));
+    renderPage(teacher);
+    await advance(40 * MINUTE);
+    expect(dialog()).toBeNull();
   });
 
   it('保護者には自動ログアウトが無いので出さない', async () => {

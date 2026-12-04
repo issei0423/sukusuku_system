@@ -102,7 +102,7 @@ var settingSpecs = map[string]settingSpec{
 	"auth.lock_minutes":             {groupOther, "30", true, intCheck("ロックの待機時間", 1, 1440)},
 	"auth.remember_days":            {groupOther, "30", true, intCheck("ログイン情報を覚えておく日数", 1, 90)},
 	"auth.temp_password_hours":      {groupOther, "48", true, intCheck("一時パスワードの有効時間", 1, 168)},
-	"ui.auto_logout_minutes":        {groupOther, "30", true, intCheck("自動ログアウトまでの無操作の時間", 5, 120)},
+	"ui.auto_logout_minutes":        {groupOther, "0", true, intOrZeroCheck("自動ログアウトまでの無操作の時間", 5, 120)},
 	"ui.diary_lock_minutes":         {groupOther, "15", true, intCheck("日誌の編集ロックの無操作の時間", 5, 60)},
 	"scope.handover_grace_days":     {groupOther, "30", true, intCheck("職員の引き継ぎ猶予期間", 1, 90)},
 	"scope.guardian_grace_days":     {groupOther, "30", true, intCheck("保護者の猶予期間", 1, 90)},
@@ -189,6 +189,17 @@ func intCheck(label string, lo, hi int) func(string) string {
 	return func(v string) string {
 		if n, ok := strictInt(v); !ok || n < lo || n > hi {
 			return fmt.Sprintf("%sは%d〜%dの整数で入力してください。", label, lo, hi)
+		}
+		return ""
+	}
+}
+
+// intOrZeroCheck は、0（その仕組みを使わない）か lo〜hi の整数。
+// 自動ログアウトは既定では行わず、0 を「しない」として受ける（Issue #434。2026-12-04 持ち主の判断）
+func intOrZeroCheck(label string, lo, hi int) func(string) string {
+	return func(v string) string {
+		if n, ok := strictInt(v); !ok || (n != 0 && (n < lo || n > hi)) {
+			return fmt.Sprintf("%sは、使わないときは0、使うときは%d〜%dの整数で入力してください。", label, lo, hi)
 		}
 		return ""
 	}
