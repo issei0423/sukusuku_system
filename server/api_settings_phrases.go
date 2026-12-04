@@ -52,9 +52,12 @@ func (a *app) loadPhrase(id int64) (phraseRow, bool) {
 	return p, err == nil
 }
 
-func (a *app) phrasesOf(scope string) []phraseRow {
+func (a *app) phrasesOf(scope string) []phraseRow { return phraseRowsIn(a.db, scope) }
+
+// phraseRowsIn は、その使う場所の取り消していない定型文を並びの順に返す。取引の中からも読めるよう、問い合わせ先を受け取る
+func phraseRowsIn(q dbtx, scope string) []phraseRow {
 	out := []phraseRow{}
-	rows, err := a.db.Query(`SELECT phrase_id, phrase_scope, body, display_order, updated_at FROM m_phrase
+	rows, err := q.Query(`SELECT phrase_id, phrase_scope, body, display_order, updated_at FROM m_phrase
 		WHERE phrase_scope = ? AND is_deleted = 0 ORDER BY display_order, phrase_id`, scope)
 	if err != nil {
 		return out
@@ -142,6 +145,11 @@ func (a *app) handleSavePhrase(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/phrases/order：その使う場所の定型文の並びを、送った ID の順にする
+//
+// 並べ替えは読んだ版（updated_at）を送らせない。比べるのは「取り消していない定型文の ID の集まり」で、
+// 足した・消したが挟まっていたら 409 にする。ほかの管理者が文だけを直していた場合は、並びと文は別の列で
+// 互いを壊さないので、409 にせず並びだけを変える（直す・消すの経路とは、ここだけ規則が違う）。
+// いまの一覧を読むところから書くところまでを1つの取引にし、書けなかった行があれば 409 にして何も変えない。
 func (a *app) handleOrderPhrases(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.requireAdmin(w, r)
 	if !ok {
@@ -158,7 +166,13 @@ func (a *app) handleOrderPhrases(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msgBadRequest)
 		return
 	}
-	current := a.phrasesOf(req.PhraseScope)
+	tx, err := a.db.Begin()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "並びを保存できませんでした")
+		return
+	}
+	defer tx.Rollback()
+	current := phraseRowsIn(tx, req.PhraseScope)
 	// 取り消していない定型文の ID を過不足なく並べたものか（違えば、ほかの管理者が変えたものとして読み直させる）
 	if len(current) != len(req.PhraseIDs) {
 		writeConflict(w, msgPhraseConflict)
@@ -178,20 +192,20 @@ func (a *app) handleOrderPhrases(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[id] = true
 	}
-	tx, err := a.db.Begin()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "並びを保存できませんでした")
-		return
-	}
-	defer tx.Rollback()
 	versions := map[int64]string{}
 	for _, p := range current {
 		versions[p.PhraseID] = p.UpdatedAt
 	}
 	for i, id := range req.PhraseIDs {
-		if _, err := tx.Exec(`UPDATE m_phrase SET display_order = ?, updated_staff_id = ?, updated_at = ?
-			WHERE phrase_id = ? AND is_deleted = 0`, i+1, u.staff(), nextVersion(versions[id]), id); err != nil {
+		res, err := tx.Exec(`UPDATE m_phrase SET display_order = ?, updated_staff_id = ?, updated_at = ?
+			WHERE phrase_id = ? AND is_deleted = 0`, i+1, u.staff(), nextVersion(versions[id]), id)
+		if err != nil {
 			writeErr(w, http.StatusInternalServerError, "並びを保存できませんでした")
+			return
+		}
+		// 書けた行が無いのは、そのあいだに消されたとき。取引ごと取りやめて読み直させる
+		if n, _ := res.RowsAffected(); n == 0 {
+			writeConflict(w, msgPhraseConflict)
 			return
 		}
 	}

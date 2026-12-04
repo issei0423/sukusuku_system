@@ -120,9 +120,29 @@ func TestPhraseSettings(t *testing.T) {
 		if fmt.Sprint(got[0].PhraseID) != ids[0] {
 			t.Fatalf("並びが変わっていません: %+v", got)
 		}
-		// 足りない並びは 409
+		// 足りない並びは 409。並びは変わらない
 		expectStatus(t, request(t, h, admin, "POST", "/api/phrases/order",
 			fmt.Sprintf(`{"phrase_scope":"1","phrase_ids":[%s]}`, strings.Join(ids[1:], ","))), http.StatusConflict)
+		if same := phrasesIn(t, h, admin, "1"); fmt.Sprint(same[0].PhraseID) != ids[0] || len(same) != len(got) {
+			t.Fatalf("409 のあとに並びが変わっています: %+v", same)
+		}
+	})
+
+	t.Run("並べ替えは版を比べない。ほかの管理者が文だけを直していても通り、直した文は残る", func(t *testing.T) {
+		list := phrasesIn(t, h, admin, "1")
+		// 一覧を読んだあとに、ほかの管理者が先頭の文を直す（版が進む）
+		call(t, h, admin, "POST", "/api/phrases", fmt.Sprintf(`{"phrase_id":%d,"phrase_scope":"1","body":"先に直された文","updated_at":%q}`,
+			list[0].PhraseID, list[0].UpdatedAt))
+		ids := make([]string, len(list))
+		for i := range list {
+			ids[len(list)-1-i] = fmt.Sprint(list[i].PhraseID) // 逆順
+		}
+		call(t, h, admin, "POST", "/api/phrases/order", fmt.Sprintf(`{"phrase_scope":"1","phrase_ids":[%s]}`, strings.Join(ids, ",")))
+		got := phrasesIn(t, h, admin, "1")
+		last := got[len(got)-1]
+		if fmt.Sprint(got[0].PhraseID) != ids[0] || last.PhraseID != list[0].PhraseID || last.Body != "先に直された文" {
+			t.Fatalf("並びか文が違います: %+v", got)
+		}
 	})
 
 	t.Run("消すと候補に出ず、2回目は 409", func(t *testing.T) {

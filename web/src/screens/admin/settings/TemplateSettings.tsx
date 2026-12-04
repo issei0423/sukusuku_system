@@ -4,6 +4,8 @@
  *
  * 記録種別（個人日誌・クラス日誌・週案・月案・ヒヤリハット）ごとに並べる。足す・直すはダイアログ（雛形名 1〜50文字、
  * 本文 1〜2,000文字。本文には「【見出し】」の行を書ける）。消すときだけ確かめる。保護者への共有の既定の欄は置かない（日誌は共有しない）。
+ * 直すダイアログの保存が失敗したときは、定型文（PhraseSettings.tsx）と同じく、開いたまま中に文を出し、
+ * 読み直した最新の行（版）に差し替える。入れかけの雛形名・本文は残す（PR #432 のレビュー）。
  */
 import { useState } from 'react';
 import { api } from '../../../api/client';
@@ -32,6 +34,8 @@ export default function TemplateSettings() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<DiaryTemplate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 足す・直すダイアログの中に出す失敗の文（一覧の側に出すとダイアログの後ろに隠れる） */
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
@@ -47,6 +51,37 @@ export default function TemplateSettings() {
       return false;
     } finally { setBusy(false); }
   };
+
+  /**
+   * 足す・直すダイアログの保存。通ったら閉じる。失敗したら開いたまま、ダイアログの中に文を出す。
+   * 直していた雛形は読み直した最新のものに差し替える（古い版を送り続けて、何度押しても 409 になるのを防ぐ）。
+   * ほかの管理者に消されていたら、直す先が無いので閉じて、一覧の側に文を出す。
+   */
+  const save = async (target: Editing, name: string, body: string) => {
+    const t = target.template;
+    setBusy(true); setError(null); setDialogError(null);
+    try {
+      await api.saveDiaryTemplate(user!, t
+        ? { diary_template_id: t.diary_template_id, record_type: target.recordType, template_name: name, body, updated_at: t.updated_at }
+        : { record_type: target.recordType, template_name: name, body });
+      notify('保存しました。');
+      setEditing(null);
+      list.reload();
+    } catch (e) {
+      const message = (e as Error).message;
+      setDialogError(message);
+      list.reload();
+      if (t) {
+        try {
+          const latest = (await api.templates()).find((x) => x.diary_template_id === t.diary_template_id && !x.is_deleted);
+          if (latest) setEditing({ template: latest, recordType: target.recordType });
+          else { setEditing(null); setDialogError(null); setError(message); }
+        } catch { /* 読み直せなければ、開いたままにする（文は出ている） */ }
+      }
+    } finally { setBusy(false); }
+  };
+
+  const openDialog = (target: Editing) => { setError(null); setDialogError(null); setEditing(target); };
 
   return (
     <section className="card settings-section" aria-labelledby="settings-templates-title">
@@ -64,7 +99,7 @@ export default function TemplateSettings() {
                     <span className="settings-phrase-body">{t.template_name}</span>
                     <span className="settings-phrase-actions">
                       <button type="button" className="btn-sm btn-tonal" disabled={busy} aria-label={`「${t.template_name}」を直す`}
-                        onClick={() => { setError(null); setEditing({ template: t, recordType: t.record_type }); }}><EditIcon />直す</button>
+                        onClick={() => openDialog({ template: t, recordType: t.record_type })}><EditIcon />直す</button>
                       <button type="button" className="btn-sm btn-tonal" disabled={busy} aria-label={`「${t.template_name}」を消す`}
                         onClick={() => { setError(null); setDeleting(t); }}><DeleteIcon />消す</button>
                     </span>
@@ -72,7 +107,7 @@ export default function TemplateSettings() {
                 ))}
               </ul>
             )}
-            <button type="button" className="btn-sm" disabled={busy} onClick={() => { setError(null); setEditing({ recordType: type }); }}>
+            <button type="button" className="btn-sm" disabled={busy} onClick={() => openDialog({ recordType: type })}>
               <AddIcon />雛形を足す（{label}）
             </button>
           </div>
@@ -80,14 +115,8 @@ export default function TemplateSettings() {
       })}
 
       {editing && (
-        <TemplateDialog editing={editing} busy={busy} onCancel={() => setEditing(null)}
-          onSave={async (name, body) => {
-            const t = editing.template;
-            const saved = await run(() => api.saveDiaryTemplate(user!, t
-              ? { diary_template_id: t.diary_template_id, record_type: editing.recordType, template_name: name, body, updated_at: t.updated_at }
-              : { record_type: editing.recordType, template_name: name, body }), '保存しました。');
-            if (saved) setEditing(null);
-          }} />
+        <TemplateDialog editing={editing} busy={busy} error={dialogError} onCancel={() => setEditing(null)}
+          onSave={(name, body) => void save(editing, name, body)} />
       )}
       {deleting && (
         <ConfirmDialog title="雛形を消す" confirmLabel="消す" confirmIcon={<DeleteIcon />} danger busy={busy}
@@ -104,9 +133,10 @@ export default function TemplateSettings() {
   );
 }
 
-function TemplateDialog({ editing, busy, onSave, onCancel }: {
-  editing: Editing; busy: boolean; onSave: (name: string, body: string) => void; onCancel: () => void;
+function TemplateDialog({ editing, busy, error, onSave, onCancel }: {
+  editing: Editing; busy: boolean; error: string | null; onSave: (name: string, body: string) => void; onCancel: () => void;
 }) {
+  // 開いたときの値から始める。保存に失敗して雛形が最新のものに差し替わっても、入れかけの値は残す
   const [name, setName] = useState(editing.template?.template_name ?? '');
   const [body, setBody] = useState(editing.template?.body ?? '');
   const nameLeft = NAME_MAX - [...name.trim()].length;
@@ -129,6 +159,7 @@ function TemplateDialog({ editing, busy, onSave, onCancel }: {
         <textarea value={body} rows={8} onChange={(e) => setBody(e.target.value)} />
       </label>
       <p className="muted">{bodyLeft < 0 ? '本文は2,000文字以内で入力してください' : `残り ${bodyLeft} 文字`}。「【見出し】」の行を書けます。</p>
+      {error && <p className="contact-error" role="alert">{error}</p>}
     </Modal>
   );
 }

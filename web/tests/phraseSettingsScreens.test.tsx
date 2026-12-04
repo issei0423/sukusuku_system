@@ -85,9 +85,81 @@ describe('設定画面：定型文', () => {
     await waitFor(() => expect(within(block).queryByText(target)).toBeNull());
     expect(db.phrases.find((p) => p.body === target && p.phrase_scope === '3')?.is_deleted).toBe(true);
   });
+
+  it('直す途中でほかの管理者が先に変えていたら、ダイアログを開いたまま中に文を出し、もう一度の「保存する」で通る', async () => {
+    open();
+    const region = await phraseRegion();
+    const block = scopeBlock(region, '日誌');
+    await waitFor(() => expect(within(block).getAllByRole('listitem').length).toBeGreaterThan(0));
+    const target = within(block).getAllByRole('listitem')[0].querySelector('.settings-phrase-body')!.textContent!;
+    const row = db.phrases.find((p) => p.body === target && p.phrase_scope === '4' && !p.is_deleted)!;
+    fireEvent.click(within(block).getByRole('button', { name: `「${target}」を直す` }));
+    const dialog = await screen.findByRole('dialog', { name: '定型文を直す（日誌）' });
+    const input = within(dialog).getByRole('textbox', { name: '文' }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'あとから直した文' } });
+    // ダイアログを開いているあいだに、ほかの管理者が同じ定型文を変えた（版が進む）
+    row.body = 'ほかの管理者の文';
+    row.updated_at = '2099-01-01T00:00:00';
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }));
+    // 文はダイアログの中に出る（一覧の側だと後ろに隠れる）。ダイアログは開いたままで、入れかけの文も残る
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('ほかの管理者が定型文を変えました');
+    expect(block.querySelector('p.weak[role="alert"]')).toBeNull();
+    expect(input.value).toBe('あとから直した文');
+    expect(row.body).toBe('ほかの管理者の文');
+
+    // 読み直した最新の版に差し替わっているので、もう一度押せば通る
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(row.body).toBe('あとから直した文');
+    await waitFor(() => expect(within(block).getByText('あとから直した文')).toBeTruthy());
+  });
+
+  it('直す途中でほかの管理者が消していたら、ダイアログを閉じて一覧の側に文を出す', async () => {
+    open();
+    const region = await phraseRegion();
+    const block = scopeBlock(region, '日誌');
+    await waitFor(() => expect(within(block).getAllByRole('listitem').length).toBeGreaterThan(0));
+    const target = within(block).getAllByRole('listitem')[0].querySelector('.settings-phrase-body')!.textContent!;
+    const row = db.phrases.find((p) => p.body === target && p.phrase_scope === '4' && !p.is_deleted)!;
+    fireEvent.click(within(block).getByRole('button', { name: `「${target}」を直す` }));
+    const dialog = await screen.findByRole('dialog', { name: '定型文を直す（日誌）' });
+    row.is_deleted = true;
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(block.querySelector('p.weak[role="alert"]')?.textContent).toContain('ほかの管理者が定型文を変えました'));
+    await waitFor(() => expect(within(block).queryByText(target)).toBeNull());
+  });
 });
 
 describe('設定画面：日誌の雛形', () => {
+  it('直す途中でほかの管理者が先に変えていたら、ダイアログを開いたまま中に文を出し、もう一度の「保存する」で通る', async () => {
+    open();
+    const region = await screen.findByRole('region', { name: '日誌の雛形' }, { timeout: 3000 });
+    await waitFor(() => expect(within(region).getByText('個人日誌（標準）')).toBeTruthy());
+    const row = db.diaryTemplates.find((t) => t.template_name === '個人日誌（標準）' && !t.is_deleted)!;
+    fireEvent.click(within(region).getByRole('button', { name: '「個人日誌（標準）」を直す' }));
+    const dialog = await screen.findByRole('dialog', { name: '雛形を直す（個人日誌）' });
+    const name = within(dialog).getByRole('textbox', { name: '雛形名' }) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: '個人日誌（直した名前）' } });
+    row.updated_at = '2099-01-01T00:00:00';
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('ほかの管理者が雛形を変えました');
+    expect(name.value).toBe('個人日誌（直した名前）');
+    expect(row.template_name).toBe('個人日誌（標準）');
+
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(row.template_name).toBe('個人日誌（直した名前）');
+    // あとのテストが元の名前で探すので戻す
+    row.template_name = '個人日誌（標準）';
+  });
+
   it('記録種別ごとに並び、足す・消す（消すときは確かめる）', async () => {
     open();
     const region = await screen.findByRole('region', { name: '日誌の雛形' }, { timeout: 3000 });
