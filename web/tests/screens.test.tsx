@@ -248,18 +248,37 @@ describe('園からの配布物（2画面）', () => {
     await waitFor(() => { expect(document.body.textContent).toContain('PDF'); });
   });
 
-  it('配布物管理画面：管理者には掲載の操作を出し、一般には出さない', async () => {
+  // 掲載は一般も行える。取り下げの操作は、掲載した本人と管理者にだけ出す（Issue #436。2026-12-04 持ち主の判断）
+  it('配布物管理画面：管理者には全行の取り下げを、一般には掲載の操作と自分が掲載した行の取り下げだけを出す', async () => {
     open('/staff/handouts', admin);
     await settled();
     await waitFor(() => { expect(screen.getAllByText('取り下げ').length).toBeGreaterThan(0); }, { timeout: 3000 });
     expect(screen.getByText('配布物を掲載する')).toBeTruthy();
     cleanup();
 
+    // デモの配布物は管理者が掲載したものなので、一般には取り下げが出ない
     open('/staff/handouts', teacher);
     await settled();
     await waitFor(() => { expect(screen.getAllByText('開く').length).toBeGreaterThan(0); }, { timeout: 3000 });
-    expect(screen.queryByText('配布物を掲載する')).toBeNull();
+    expect(screen.getByText('配布物を掲載する')).toBeTruthy();
     expect(screen.queryByText('取り下げ')).toBeNull();
+  });
+
+  it('配布物管理画面：一般が掲載すると自分の行に取り下げが出て、あて先は園全体と自分のクラスだけ', async () => {
+    const title = '一般が掲載する配布物（試し）';
+    open('/staff/handouts', teacher);
+    await settled();
+    fireEvent.click(await screen.findByRole('button', { name: '配布物を掲載する' }));
+    const form = await screen.findByRole('dialog', { name: '配布物の掲載' });
+    const target = within(form).getByLabelText('対象') as HTMLSelectElement;
+    expect(Array.from(target.options).map((o) => o.textContent)).toEqual(['園全体', 'さくら組']);
+    fireEvent.change(within(form).getByPlaceholderText('例：10月の献立表'), { target: { value: title } });
+    fireEvent.change(form.querySelector('input[type="file"]')!, {
+      target: { files: [new File(['%PDF'], 'ippan.pdf', { type: 'application/pdf' })] },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: '掲載する' }));
+    const row = (await screen.findByText(title, { selector: 'td' }, { timeout: 3000 })).closest('tr')!;
+    expect(within(row).getByRole('button', { name: '取り下げ' })).toBeTruthy();
   });
 });
 
