@@ -866,8 +866,10 @@ test.describe('文を送る（段2）', () => {
   test('02-027 宛先の子の呼び名だけなら注意を出さない', async ({ page, browser }, testInfo) => {
     const admin = await openWindow(browser, testInfo, 'admin');
     await admin.goto('/staff/children/C001/edit');
-    const nickname = await admin.getByRole('group', { name: '呼び名' }).getByRole('textbox').inputValue();
-    expect(nickname, '【呼び名】C001 の呼び名が空').not.toBe('');
+    const nicknameBox = admin.getByRole('group', { name: '呼び名' }).getByRole('textbox');
+    // 入力欄は、園児の情報の読み込みが終わってから値が入る。読み込み前の空を読まないよう、値が入るまで待つ
+    await expect.poll(() => nicknameBox.inputValue(), { message: '【呼び名】C001 の呼び名が空' }).not.toBe('');
+    const nickname = await nicknameBox.inputValue();
     await login(page, 'staffSakura');
     await openChild(page);
     await sendComment(page, `${nickname}が自分で手を洗いました。`);
@@ -1514,8 +1516,9 @@ test.describe('保護者へ出す項目の設定', () => {
     const admin = await openWindow(browser, testInfo, 'admin');
     if (!(await setShowItems(admin, ALL_SHOW_ITEMS)).ok) test.skip(true, SHOW_ITEMS_UNAVAILABLE);
     const g = await guardianContact(browser, testInfo);
-    await expect(gToday(g).getByRole('listitem').filter({ hasText: 'おしっこ' })).toBeVisible();
-    await expect(gToday(g).getByRole('listitem').filter({ hasText: 'うんち' })).toBeVisible();
+    // デモデータの「おしっこ」「うんち」の行も並ぶため、1つに決まる前提にしない（02-046 と同じ。厳密一致のエラーで落ちていた）
+    await expect(gToday(g).getByRole('listitem').filter({ hasText: 'おしっこ' }).first()).toBeVisible();
+    await expect(gToday(g).getByRole('listitem').filter({ hasText: 'うんち' }).first()).toBeVisible();
     await evidence(g, '02-047');
   });
 
@@ -1543,7 +1546,8 @@ test.describe('保護者へ出す項目の設定', () => {
       expect(await contactFor()).toBe(0);
       // 出す種類（食事）なら知らせが届く（受け取り口が働いていることの確かめ）
       await page.getByRole('group', { name: '食事の区分' }).getByRole('button', { name: '給食', exact: true }).click();
-      await page.getByRole('button', { name: `${TARO}の給食をぜんぶ` }).click();
+      // デモデータの太郎には、給食「ぜんぶ」の記録が既にある。同じ量を押すと「記録を直す」の窓が開くだけで何も送られないため、別の量（半分）を押す
+      await page.getByRole('button', { name: `${TARO}の給食を半分` }).click();
       await expect.poll(contactFor, { timeout: 10_000 }).toBeGreaterThan(0);
       await evidence(g, '02-048');
     } finally {
