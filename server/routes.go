@@ -65,6 +65,10 @@ func (a *app) routeContact(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/contact/facility/{id}/readers", a.handleFacilityReaders)
 	mux.HandleFunc("POST /api/contact/name-check", a.handleNameCheck)
 	mux.HandleFunc("GET /api/phrases", a.handlePhrases)
+	// 設定画面の「定型文・雛形」（詳細設計書「定型文」(4-10 (4))・「日誌の雛形」(4-10 (5))）。管理者だけ
+	mux.HandleFunc("POST /api/phrases", a.handleSavePhrase)
+	mux.HandleFunc("POST /api/phrases/order", a.handleOrderPhrases)
+	mux.HandleFunc("DELETE /api/phrases/{id}", a.handleDeletePhrase)
 	// 文章の下書き（AI）（詳細設計書「経路」(8-2)）
 	mux.HandleFunc("GET /api/ai/status", a.handleAiStatus)
 	mux.HandleFunc("POST /api/ai/drafts", a.handleAiDrafts)
@@ -116,6 +120,7 @@ func (a *app) routeDiary(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/diaries", a.handleListDiaries)
 	mux.HandleFunc("POST /api/diaries", a.handleSaveDiary)
 	mux.HandleFunc("GET /api/diaries/templates", a.handleDiaryTemplates)
+	mux.HandleFunc("POST /api/diaries/templates", a.handleSaveDiaryTemplate)
 	mux.HandleFunc("GET /api/diaries/phrases", a.handleDiaryPhrases)
 	mux.HandleFunc("GET /api/diaries/pending", a.handlePendingDiaries)
 	mux.HandleFunc("GET /api/diaries/{id}", a.handleGetDiary)
@@ -126,7 +131,9 @@ func (a *app) routeDiary(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/diaries/{id}/revoke-approval", a.handleRevokeDiaryApproval)
 	mux.HandleFunc("POST /api/diaries/{id}/lock", a.handleAcquireLock)
 	mux.HandleFunc("PUT /api/diaries/{id}/lock", a.handleTouchLock)
-	mux.HandleFunc("DELETE /api/diaries/{id}/lock", a.handleReleaseLock)
+	// DELETE /api/diaries/{id}/lock（編集ロックを外す）と DELETE /api/diaries/templates/{id}（雛形を消す。詳細設計書「日誌の雛形」(4-10 (5))）は、
+	// ServeMux ではどちらが優先か決まらず、両方を登録すると起動で panic する。1本で受けて振り分ける（handleDiaryDeleteRoute）
+	mux.HandleFunc("DELETE /api/diaries/{a}/{b}", a.handleDiaryDeleteRoute)
 	mux.HandleFunc("GET /api/diaries/{id}/lock", a.handleLockOf)
 	mux.HandleFunc("GET /api/children/{childID}/diaries", a.handlePastDiaries)
 	mux.HandleFunc("GET /api/children/{childID}/timeline", a.handleTimeline)

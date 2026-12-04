@@ -319,7 +319,7 @@ type phraseOut struct {
 	DisplayOrder int    `json:"display_order"`
 }
 
-// GET /api/phrases?scope=1|2|3|4（詳細設計書 (4-5 (4))）。職員だけ。取り消していない行を並び順に
+// GET /api/phrases?scope=1|2|3|4（詳細設計書 (4-5 (4))）。職員だけ。取り消していない行を並び順に、版を添えて
 func (a *app) handlePhrases(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireStaff(w, r); !ok {
 		return
@@ -329,19 +329,7 @@ func (a *app) handlePhrases(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msgBadRequest)
 		return
 	}
-	rows, err := a.db.Query(`SELECT phrase_id, phrase_scope, body, display_order FROM m_phrase
-		WHERE phrase_scope = ? AND is_deleted = 0 ORDER BY display_order, phrase_id`, scope)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, msgContactLoadFailed)
-		return
-	}
-	defer rows.Close()
-	out := []phraseOut{}
-	for rows.Next() {
-		var p phraseOut
-		if rows.Scan(&p.PhraseID, &p.PhraseScope, &p.Body, &p.DisplayOrder) == nil {
-			out = append(out, p)
-		}
-	}
+	// 版（updated_at）を添える。設定画面で直すときに、読んだ版を送り返すため（server/api_settings_phrases.go）
+	out := a.phrasesOf(scope)
 	writeJSON(w, http.StatusOK, out)
 }
