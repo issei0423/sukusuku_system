@@ -290,8 +290,9 @@ test.describe('午睡チェック画面：開始と出し分け', () => {
     await k.context.close();
   });
 
-  /* 典拠：基本設計書「午睡チェックの実施」(4-8)（フリーの職員は閲覧のみ）・「権限と利用可能機能」(6-1) の ※1、図/画面詳細図「職員（タブレット／PC）」(1-1) 項目3 と注記、「午睡チェック画面」(5-1) の注記 */
-  test('04-003 フリーの職員は閲覧のみ', async ({ page, browser }) => {
+  /* 典拠：基本設計書「午睡チェックの実施」(4-8)・「権限と利用可能機能」(6-1) の ※1、図/画面詳細図「職員（タブレット／PC）」(1-1) 項目3 と注記、「午睡チェック画面」(5-1) の注記。
+     Issue #437（2026-12-04 持ち主の判断）で、フリーは「閲覧のみ」から「どのクラスの午睡チェックでも開始・記録ができる」に変わった */
+  test('04-003 フリーの職員は、どのクラスの午睡チェックでも開始・記録ができる', async ({ page, browser }) => {
     // 前提：さくら組の実施中
     const s = await loginIn(browser, 'staffSakura');
     await freshSession(s.page);
@@ -326,12 +327,19 @@ test.describe('午睡チェック画面：開始と出し分け', () => {
     await expect.soft(f.page.getByRole('banner'), 'ヘッダに「フリー」').toContainText('フリー');
     await openNap(f.page).catch(() => undefined);
     const main = f.page.getByRole('main');
-    await expect.soft(main, '全クラスを閲覧のみで見られることを示す').toContainText(/閲覧/);
+    await expect.soft(main, '全クラスを閲覧できることを示す').toContainText(/閲覧/);
     await expect.soft(main, 'さくら組の実施の状況が見られる').toContainText(/さくら組/);
-    for (const name of ['午睡チェックを開始する', '午睡チェックを終了', '異常を記録する']) {
-      await expect.soft(main.getByRole('button', { name }).or(main.getByRole('link', { name })), `「${name}」が出ない`).toHaveCount(0);
-    }
-    await expect.soft(main.getByRole('button', { name: /ねた$|おきた$|対象外|^(.+を)?記録する$|この子を記録/ }), '行の記録のボタンが出ない').toHaveCount(0);
+    // 実施中でも、クラスを選ぶ欄を出したままにする（複数のクラスを順に見て回るため）
+    const options = (await classSelect(f.page).locator('option').allTextContents()).map((x) => x.trim());
+    for (const c of ['もも組', 'さくら組', 'ひまわり組']) expect.soft(options, `フリーは ${c} を選べる`).toContain(c);
+    // 実施中のさくら組：終了・異常の記録・行の記録の操作が出る
+    await expect.soft(endButton(f.page), '「午睡チェックを終了」が出る').toBeVisible();
+    await expect.soft(main.getByRole('button', { name: '異常を記録する' }).or(main.getByRole('link', { name: '異常を記録する' })), '「異常を記録する」が出る').toBeVisible();
+    await expect.soft(main.getByRole('button', { name: /ねた$|おきた$|対象外/ }).first(), '行の「ねた」などが出る').toBeVisible();
+    await expect.soft(main.getByRole('button', { name: /^(.+を)?記録する$/ }).first(), '行の「記録する」が出る').toBeVisible();
+    // 実施の無いクラス（もも組）：開始できる
+    await chooseClass(f.page, 'もも組');
+    await expect.soft(startButton(f.page), 'もも組の「午睡チェックを開始する」が出る').toBeVisible();
     await evidence(f.page, '04-003');
     await f.context.close();
     await s.context.close();
