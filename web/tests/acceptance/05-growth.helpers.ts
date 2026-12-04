@@ -721,6 +721,8 @@ export async function openGrowthFromHome(page: Page, child: string) {
   await expect(page.getByRole('heading', { name: `${child}の成長の記録`, level: 1 })).toBeVisible();
 }
 export const homeRegion = (page: Page, child: string) => page.getByRole('region', { name: new RegExp(`${child}さんのきょう`) });
+/** 画面の下のタブの「成長」（成長の記録が届いていれば「新着」が添わる。2026-12-04 持ち主の判断：成長の新着はタブだけ） */
+export const growthTab = (page: Page) => page.getByRole('navigation', { name: '主な画面' }).getByRole('link', { name: /成長/ });
 export const growthBody = (page: Page) => page.getByRole('region', { name: '身長・体重' });
 export const achievements = (page: Page) => page.getByRole('region', { name: 'できたこと' });
 export const achievementItems = (page: Page) => achievements(page).getByRole('listitem').filter({ has: page.locator('time') });
