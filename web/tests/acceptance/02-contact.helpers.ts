@@ -180,11 +180,15 @@ export async function ensureNapRunning(staffPage: Page): Promise<boolean> {
   await staffPage.goto('/staff/nap');
   await expect(staffPage.getByRole('heading', { name: '午睡チェック', level: 1 })).toBeVisible();
   const end = staffPage.getByRole('button', { name: '午睡チェックを終了' });
-  if (await end.isVisible().catch(() => false)) return true;
   const start = staffPage.getByRole('button', { name: /午睡チェックを開始/ });
-  if (!(await start.isVisible().catch(() => false))) return false;
+  // 画面は実施を読み終えるまで「読み込み中」で、終了・開始のどちらのボタンも出ない。読み終えるのを待ってから見る
+  // （待たずに isVisible() で見ると、まだ読み込み中の画面を「開始できない」と読み違えて、ケースを飛ばしてしまう）
+  const settled = await end.or(start).first().waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
+  if (!settled) return false;
+  if (await end.isVisible()) return true;
   await start.click();
-  return end.isVisible({ timeout: 10_000 }).catch(() => false);
+  // isVisible() は待たない。開始の結果（終了のボタンが出る）は expect で待つ
+  return expect(end).toBeVisible({ timeout: 10_000 }).then(() => true, () => false);
 }
 
 // ---- 写真 ----
