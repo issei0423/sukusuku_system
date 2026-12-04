@@ -4667,7 +4667,9 @@ const handoutApi = {
   },
 
   /**
-   * 配布物を掲載する。管理者のみ
+   * 配布物を掲載する。職員（管理者・一般）が行える。保護者は掲載できない
+   * あて先は、管理者は園全体とどのクラスでも、一般は園全体と自分の担任クラスだけ（担任クラスの無い一般は園全体だけ）。
+   * Go サーバ（server/api_handout.go の handlePostHandout）と同じ規則（Issue #436。2026-12-04 持ち主の判断）
    * 掲載したことは、園全体向けなら園チャット、クラス向けならそのクラスグループへ知らせる
    */
   async postHandout(
@@ -4675,7 +4677,7 @@ const handoutApi = {
     input: { handout_type: string; title: string; target_month: string; class_id: number | null;
              file_name: string; file_type: string; file_size: number },
   ): Promise<Handout> {
-    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const title = input.title.trim();
     if (!(input.handout_type in HANDOUT_TYPE)) return fail('種類を選んでください');
     if (!title) return fail('題名を入力してください');
@@ -4686,9 +4688,12 @@ const handoutApi = {
     if (!allowed.includes(input.file_type)) return fail('掲載できるのは PDF・JPEG・PNG のファイルです');
     const maxMB = settingNumber('attachment.max_size_mb', 10);
     if (!(input.file_size > 0) || input.file_size > maxMB * 1024 * 1024) return fail(`ファイルは${maxMB}MB までです`);
-    if (input.class_id !== null
-      && !db.classes.some((c) => c.class_id === input.class_id && c.fiscal_year === db.FISCAL_YEAR)) {
-      return fail('対象のクラスが見つかりません');
+    if (input.class_id !== null) {
+      // 一般は自分の担任クラスにだけ掲載できる（存在の有無を推測させないよう、存在確認より先に判定する）
+      if (!canUseClass(user, input.class_id)) return fail('掲載できるのは、園全体と自分のクラスだけです');
+      if (!db.classes.some((c) => c.class_id === input.class_id && c.fiscal_year === db.FISCAL_YEAR)) {
+        return fail('対象のクラスが見つかりません');
+      }
     }
 
     const h: Handout = {
@@ -4716,11 +4721,15 @@ const handoutApi = {
     return ok(h);
   },
 
-  /** 配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。管理者のみ */
+  /**
+   * 配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。
+   * 取り下げられるのは、掲載した本人と管理者（Issue #436。2026-12-04 持ち主の判断。server/api_handout.go の handleWithdrawHandout）
+   */
   async withdrawHandout(user: SessionUser, handoutId: number): Promise<void> {
-    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const h = db.handouts.find((x) => x.handout_id === handoutId && !x.is_deleted);
     if (!h) return fail('配布物が見つかりません');
+    if (user.role !== '1' && h.posted_staff_id !== user.staff_id) return fail('取り下げられるのは、掲載した本人と管理者だけです');
     h.is_deleted = true;
     // 掲載の知らせも取り消す。知らせだけが残ると、開いても見つからない配布物へ案内し続けることになる
     const notices = db.chatMessages

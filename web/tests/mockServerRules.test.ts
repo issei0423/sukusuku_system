@@ -232,8 +232,6 @@ describe('管理者だけの経路の断りの文', () => {
       ['operationLogs', () => api.operationLogs(teacher)],
       ['importChildCsv', () => api.importChildCsv(teacher, [])],
       ['previewFiscalYearUpdate', () => api.previewFiscalYearUpdate(teacher)],
-      ['postHandout', () => api.postHandout(teacher, {} as never)],
-      ['withdrawHandout', () => api.withdrawHandout(teacher, 1)],
     ];
     const wrong: string[] = [];
     for (const [name, call] of calls) {

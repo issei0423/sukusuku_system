@@ -49,8 +49,6 @@ func TestAdminOnlyRoutesUseGenericMessage(t *testing.T) {
 		{"GET", "/api/admin/logs", ""},
 		{"POST", "/api/children/csv/import", `{}`},
 		{"GET", "/api/fiscal-year/preview", ""},
-		{"POST", "/api/handouts", `{}`},
-		{"POST", "/api/handouts/1/withdraw", ""},
 	}
 	for _, rt := range routes {
 		rec := request(t, h, teacher, rt.method, rt.path, rt.body)
