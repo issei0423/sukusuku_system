@@ -156,6 +156,29 @@ export interface ClassRoom {
   class_name: string;
   /** 年齢児（0:0歳児 … 5:5歳児）。午睡チェックの間隔を引く（基本設計書「クラスと紐づけ」(5-3)） */
   age_class: number;
+  /** 版。設定画面で直すときに送り返す（詳細設計書「クラス」(4-10 (6))）。無ければ '2026-04-01T09:00:00'（server/schema.sql の既定値） */
+  updated_at?: string;
+}
+
+/** 設定画面のクラスの一覧の1行。担任と在籍の人数を添える（GET /api/classes?with_staff=1。詳細設計書「クラス」(4-10 (6))） */
+export interface ClassAdminRow {
+  class_id: number;
+  fiscal_year: number;
+  class_name: string;
+  age_class: number;
+  updated_at: string;
+  staff: { staff_id: string; staff_name: string }[];
+  child_count: number;
+}
+
+/** クラスを作る・直す・担任を割り当てる（POST /api/classes） */
+export interface ClassSaveInput {
+  class_id?: number;
+  fiscal_year: number;
+  class_name: string;
+  age_class: number;
+  staff_ids?: string[];
+  updated_at?: string;
 }
 
 /** 園児のクラス在籍（t_class_child） */

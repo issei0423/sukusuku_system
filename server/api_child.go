@@ -270,6 +270,11 @@ func (a *app) handleClassOfChild(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleClasses(w http.ResponseWriter, r *http.Request) {
+	// 設定画面のクラスの区画は、年度を選び、担任と在籍の人数を添えて読む（管理者だけ。server/api_settings_classes.go）
+	if r.URL.Query().Get("with_staff") == "1" {
+		a.handleAdminClasses(w, r)
+		return
+	}
 	u, ok := a.requireUser(w, r)
 	if !ok {
 		return

@@ -19,6 +19,7 @@ import { Alert, ErrorBox, Loading } from '../../../components/ui';
 import { notify } from '../../../components/feedback';
 import { AI_TEXT } from '../../../messages';
 import SettingsForm from './SettingsForm';
+import ClassSettings from './ClassSettings';
 import PhraseSettings from './PhraseSettings';
 import TemplateSettings from './TemplateSettings';
 
@@ -58,6 +59,8 @@ export default function SettingsScreen() {
         : !view ? <Loading />
           : <SettingsForm key={`${view.read_at}#${version}`} view={view} onSaved={(v) => { setNotice(null); setSaved(true); setLatest(v); setVersion((n) => n + 1); notify(AI_TEXT.saved); }}
             onEdit={() => setSaved(false)} onConflict={(m) => void reload(m)} />}
+      {/* クラスは1件ずつ保存する区画なので、まとめて保存するフォームの外に置く（詳細設計書 (2-14 (1))。GitHub Issue #302） */}
+      <ClassSettings />
       <PhraseSettings />
       <TemplateSettings />
     </div>

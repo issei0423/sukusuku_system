@@ -9,7 +9,7 @@
  * まとめて取得し、本ファイルの参照表に保持する。同期の補助関数はその表を読む。
  */
 import type {
-  Child, ClassRoom, Diary, SessionUser, Role, NapRecord, NapSession,
+  Child, ClassRoom, ClassAdminRow, ClassSaveInput, Diary, SessionUser, Role, NapRecord, NapSession,
   PhysicalRecord, GrowthStandard, DevelopmentCheck, DevelopmentResultRecord,
   DevelopmentItem, DevelopmentCategory, ChatRoom, ChatMessage, Allergy, Paged, Sex, Handout,
   CalendarMonth, CalendarEvent, CalendarEventInput, PhotoConsentLevel,
@@ -902,6 +902,15 @@ const contactApi = {
   nameCheck: (_u: SessionUser, input: { child_ids?: string[]; class_id?: number; text: string }) =>
     post<{ names: string[] }>('/api/contact/name-check', input),
   contactPhrases: (_u: SessionUser, scope: Phrase['phrase_scope']) => get<Phrase[]>(`/api/phrases${qs({ scope })}`),
+  /* 設定画面の「クラス」（詳細設計書「クラス」(4-10 (6))。名前はモック（api/mock.ts の classSettingsApi）と同じ） */
+  adminClasses: (_u: SessionUser, fiscalYear: number) =>
+    get<ClassAdminRow[]>(`/api/classes${qs({ fiscal_year: fiscalYear, with_staff: 1 })}`),
+  // 作る・直したあとは参照データ（クラスの選択肢）を読み直す。園児情報入力画面などの選択肢に、すぐ出すため
+  saveClass: async (_u: SessionUser, input: ClassSaveInput) => {
+    const saved = await post<ClassAdminRow>('/api/classes', input);
+    await loadReference();
+    return saved;
+  },
   /* 設定画面の「定型文・雛形」（詳細設計書「定型文」(4-10 (4))・「日誌の雛形」(4-10 (5))。名前はモック（api/mock.ts の phraseSettingsApi）と同じ） */
   savePhrase: (_u: SessionUser, input: { phrase_id?: number; phrase_scope: Phrase['phrase_scope']; body: string; updated_at?: string }) =>
     post<Phrase>('/api/phrases', input),
