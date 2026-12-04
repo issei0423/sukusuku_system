@@ -113,42 +113,54 @@ describe('新規登録画面：写真の利用同意', () => {
 });
 
 describe('お子さまの追加：写真の利用同意', () => {
-  async function openDialog() {
+  async function openDialog(code: string, childName: string) {
     open('/guardian', guardian);
     fireEvent.click(await screen.findByRole('button', { name: 'メニューを開く' }));
     const menu = screen.getByRole('dialog', { name: 'メニュー' });
     await within(menu).findAllByText(/西田 太郎/, {}, { timeout: 3000 });
     fireEvent.click(within(menu).getByRole('button', { name: ADD_CHILD_TEXT.title }));
     const dialog = await screen.findByRole('dialog', { name: ADD_CHILD_TEXT.title });
-    fireEvent.change(within(dialog).getByRole('textbox', { name: ADD_CHILD_TEXT.codeLabel }), { target: { value: 'QRST-9012-UVWX' } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: ADD_CHILD_TEXT.codeLabel }), { target: { value: code } });
     fireEvent.click(within(dialog).getByRole('button', { name: ADD_CHILD_TEXT.verify }));
-    await within(dialog).findByText(ADD_CHILD_TEXT.confirm('遠藤 花子'));
+    await within(dialog).findByText(ADD_CHILD_TEXT.confirm(childName));
     return dialog;
   }
 
-  it('初期値のままの園児では、選ばずに追加を押すとダイアログの中で止め、選べば追加できて同意が上がる', async () => {
-    setConsent('C002', '1');
-    const dialog = await openDialog();
+  it('保護者がまだいない・初期値のままの園児では、選ばずに追加を押すとダイアログの中で止め、選べば追加できて同意が上がる', async () => {
+    setConsent('C010', '1');
+    const code = await api.issueOneInvitationCode(admin, 'C010', 30);
+    const dialog = await openDialog(code, '吉田 心春');
     const group = within(dialog).getByRole('radiogroup', { name: PHOTO_CONSENT_TEXT.label });
     expect((within(group).getAllByRole('radio') as HTMLInputElement[]).some((r) => r.checked)).toBe(false);
 
     fireEvent.click(within(dialog).getByRole('button', { name: ADD_CHILD_TEXT.submit }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe(MSG.photoConsentRequired);
-    expect(db.guardianChildren.some((g) => g.guardian_id === 'G001' && g.child_id === 'C002')).toBe(false);
+    expect(db.guardianChildren.some((g) => g.guardian_id === 'G001' && g.child_id === 'C010')).toBe(false);
 
     fireEvent.click(within(group).getByRole('radio', { name: '自児保護者へ共有まで' }));
     fireEvent.click(within(dialog).getByRole('button', { name: ADD_CHILD_TEXT.submit }));
-    expect(await screen.findByText(ADD_CHILD_TEXT.added('遠藤 花子'))).toBeTruthy();
-    await waitFor(() => expect(consentOf('C002')).toBe('2'));
+    expect(await screen.findByText(ADD_CHILD_TEXT.added('吉田 心春'))).toBeTruthy();
+    await waitFor(() => expect(consentOf('C010')).toBe('2'));
   });
 
   it('すでに決まっている園児では、選ばせずにいまの段階を示し、そのまま追加できる', async () => {
-    setConsent('C002', '2');
-    const dialog = await openDialog();
+    setConsent('C010', '2');
+    const code = await api.issueOneInvitationCode(admin, 'C010', 30);
+    const dialog = await openDialog(code, '吉田 心春');
     expect(within(dialog).queryByRole('radiogroup', { name: PHOTO_CONSENT_TEXT.label })).toBeNull();
     expect(within(dialog).getByText(PHOTO_CONSENT_TEXT.decided('自児保護者へ共有まで'))).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: ADD_CHILD_TEXT.submit }));
+    expect(await screen.findByText(ADD_CHILD_TEXT.added('吉田 心春'))).toBeTruthy();
+    expect(consentOf('C010')).toBe('2');
+  });
+
+  it('すでに保護者がつながっている園児は、同意が初期値のままでも選ばせず、いまの段階を示す。追加しても動かない', async () => {
+    setConsent('C002', '1');
+    const dialog = await openDialog('QRST-9012-UVWX', '遠藤 花子');
+    expect(within(dialog).queryByRole('radiogroup', { name: PHOTO_CONSENT_TEXT.label })).toBeNull();
+    expect(within(dialog).getByText(PHOTO_CONSENT_TEXT.decided('園内記録のみ'))).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD_CHILD_TEXT.submit }));
     expect(await screen.findByText(ADD_CHILD_TEXT.added('遠藤 花子'))).toBeTruthy();
-    expect(consentOf('C002')).toBe('2');
+    expect(consentOf('C002')).toBe('1');
   });
 });

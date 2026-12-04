@@ -55,7 +55,7 @@ func TestSignUpAsksPhotoConsent(t *testing.T) {
 	t.Run("コードの確認は、いまの段階を返す（園児名は返さない）", func(t *testing.T) {
 		rec := send(t, h, nil, "POST", "/api/invitation/verify", `{"code":"`+code+`"}`)
 		expectStatus(t, rec, http.StatusOK)
-		if strings.TrimSpace(rec.Body.String()) != `{"ok":true,"photo_consent_level":"1"}` {
+		if strings.TrimSpace(rec.Body.String()) != `{"ok":true,"photo_consent_choice":true,"photo_consent_level":"1"}` {
 			t.Fatalf("応答: %s", rec.Body.String())
 		}
 	})
@@ -94,7 +94,7 @@ func TestSignUpKeepsDecidedPhotoConsent(t *testing.T) {
 	mustExec(t, a, `UPDATE m_child SET photo_consent_level = '2' WHERE child_id = 'C006'`)
 	code := issueCodeFor(t, a, h, "C006")
 	rec := send(t, h, nil, "POST", "/api/invitation/verify", `{"code":"`+code+`"}`)
-	if strings.TrimSpace(rec.Body.String()) != `{"ok":true,"photo_consent_level":"2"}` {
+	if strings.TrimSpace(rec.Body.String()) != `{"ok":true,"photo_consent_choice":false,"photo_consent_level":"2"}` {
 		t.Fatalf("応答: %s", rec.Body.String())
 	}
 	expectStatus(t, signUpWith(t, h, code, map[string]any{"photo_consent_level": "3"}), http.StatusOK)
@@ -134,46 +134,105 @@ func addChildWithConsentBody(code, relationship string, level any) string {
 func TestAddChildAsksPhotoConsent(t *testing.T) {
 	a, h := newTestApp(t)
 	guardian := loginAs(a, accGuardian, "guardian")
-	mustExec(t, a, `UPDATE m_child SET photo_consent_level = '1' WHERE child_id = 'C002'`)
+	// 保護者がまだ1人もいない園児（C010）で、同意は初期値のまま
+	mustExec(t, a, `UPDATE m_child SET photo_consent_level = '1' WHERE child_id = 'C010'`)
+	code := issueCodeFor(t, a, h, "C010")
 
 	var got struct {
-		PhotoConsentLevel string `json:"photo_consent_level"`
+		PhotoConsentLevel  string `json:"photo_consent_level"`
+		PhotoConsentChoice bool   `json:"photo_consent_choice"`
 	}
-	decode(t, call(t, h, guardian, "POST", "/api/invitation/verify", `{"code":"`+codeHanako+`"}`), &got)
-	if got.PhotoConsentLevel != "1" {
-		t.Fatalf("確認の応答の同意 = %q", got.PhotoConsentLevel)
+	decode(t, call(t, h, guardian, "POST", "/api/invitation/verify", `{"code":"`+code+`"}`), &got)
+	if got.PhotoConsentLevel != "1" || !got.PhotoConsentChoice {
+		t.Fatalf("確認の応答: %+v", got)
 	}
 
 	// 選ばないと追加できない。何も書かない（コードも使わない）
 	for _, v := range []any{nil, "", "9"} {
-		rec := send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(codeHanako, "母", v))
+		rec := send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(code, "母", v))
 		expectStatus(t, rec, http.StatusBadRequest)
 		if !strings.Contains(rec.Body.String(), msgPhotoConsentRequired) {
 			t.Fatalf("値 %v: 文言が違う: %s", v, rec.Body.String())
 		}
 	}
-	if use := codeUseOf(t, a, codeHanako); use != "1/" || linkOf(t, a, "G001", "C002").found {
+	if use := codeUseOf(t, a, code); use != "1/" || linkOf(t, a, "G001", "C010").found {
 		t.Fatalf("断ったのに書き込んだ: コード %s", use)
 	}
 
 	// 選べば追加でき、その段階が園児の同意になる
-	expectStatus(t, send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(codeHanako, "母", "2")), http.StatusOK)
-	if c := consentOf(t, a, "C002"); c != "2" {
+	expectStatus(t, send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(code, "母", "2")), http.StatusOK)
+	if c := consentOf(t, a, "C010"); c != "2" {
 		t.Fatalf("園児の同意 = %s, want 2", c)
 	}
-	logs := consentLogs(t, a, "C002")
+	logs := consentLogs(t, a, "C010")
 	if len(logs) != 1 || logs[0][1] != `{"写真の利用同意":"園内記録のみ"}` || logs[0][2] != `{"写真の利用同意":"自児保護者へ共有まで"}` {
 		t.Fatalf("操作ログ: %v", logs)
 	}
 }
 
+// すでに決まっている園児（同意 3）・すでに保護者がつながっている園児は、選ばせず、送られた値も見ない
 func TestAddChildKeepsDecidedPhotoConsent(t *testing.T) {
 	a, h := newTestApp(t)
 	guardian := loginAs(a, accGuardian, "guardian")
-	mustExec(t, a, `UPDATE m_child SET photo_consent_level = '3' WHERE child_id = 'C002'`)
-	expectStatus(t, send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(codeHanako, "母", "1")), http.StatusOK)
-	if c := consentOf(t, a, "C002"); c != "3" {
+
+	// 決まっている（保護者はまだいない）
+	mustExec(t, a, `UPDATE m_child SET photo_consent_level = '3' WHERE child_id = 'C010'`)
+	code := issueCodeFor(t, a, h, "C010")
+	expectStatus(t, send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(code, "母", "1")), http.StatusOK)
+	if c := consentOf(t, a, "C010"); c != "3" {
 		t.Fatalf("決まっていた同意を変えた: %s", c)
+	}
+
+	// 遠藤 花子（C002）は遠藤さん（G002）がつながっている。同意が初期値のままでも、追加する保護者は選べない
+	mustExec(t, a, `UPDATE m_child SET photo_consent_level = '1' WHERE child_id = 'C002'`)
+	var got struct {
+		PhotoConsentLevel  string `json:"photo_consent_level"`
+		PhotoConsentChoice bool   `json:"photo_consent_choice"`
+	}
+	decode(t, call(t, h, guardian, "POST", "/api/invitation/verify", `{"code":"`+codeHanako+`"}`), &got)
+	if got.PhotoConsentLevel != "1" || got.PhotoConsentChoice {
+		t.Fatalf("確認の応答: %+v", got)
+	}
+	expectStatus(t, send(t, h, guardian, "POST", "/api/guardian/children", addChildWithConsentBody(codeHanako, "母", "3")), http.StatusOK)
+	if c := consentOf(t, a, "C002"); c != "1" {
+		t.Fatalf("2人目の追加で同意が動いた: %s", c)
+	}
+	if logs := consentLogs(t, a, "C002"); len(logs) != 0 {
+		t.Fatalf("変えていないのに操作ログが残った: %v", logs)
+	}
+}
+
+// 1人目が決めた同意は、2人目の登録で動かない（1人目が「園内記録のみ」を選んでも、「他保護者にも見える場まで」を選んでも）
+func TestSecondGuardianCannotChangePhotoConsent(t *testing.T) {
+	a, h := newTestApp(t)
+	for _, c := range []struct{ child, first, want string }{{"C011", "1", "1"}, {"C012", "3", "3"}} {
+		mustExec(t, a, `UPDATE m_child SET photo_consent_level = '1' WHERE child_id = '`+c.child+`'`)
+		code1 := issueCodeFor(t, a, h, c.child)
+		expectStatus(t, signUpWith(t, h, code1, map[string]any{"email": "first." + c.child + "@example.jp", "photo_consent_level": c.first}), http.StatusOK)
+		if got := consentOf(t, a, c.child); got != c.want {
+			t.Fatalf("%s 1人目のあとの同意 = %s, want %s", c.child, got, c.want)
+		}
+
+		// 2人目：確認の応答は、選ばせない・いまの段階を返す。選択は見ない（選ばなくても登録できる）
+		code2 := issueCodeFor(t, a, h, c.child)
+		rec := send(t, h, nil, "POST", "/api/invitation/verify", `{"code":"`+code2+`"}`)
+		want := `{"ok":true,"photo_consent_choice":false,"photo_consent_level":"` + c.want + `"}`
+		if strings.TrimSpace(rec.Body.String()) != want {
+			t.Fatalf("%s 2人目の確認の応答: %s", c.child, rec.Body.String())
+		}
+		other := "2"
+		if c.want == "2" {
+			other = "3"
+		}
+		expectStatus(t, signUpWith(t, h, code2, map[string]any{"email": "second." + c.child + "@example.jp", "photo_consent_level": other}), http.StatusOK)
+		if got := consentOf(t, a, c.child); got != c.want {
+			t.Fatalf("%s 2人目の登録で同意が動いた: %s, want %s", c.child, got, c.want)
+		}
+		code3 := issueCodeFor(t, a, h, c.child)
+		expectStatus(t, signUpWith(t, h, code3, map[string]any{"email": "third." + c.child + "@example.jp", "photo_consent_level": nil}), http.StatusOK)
+		if logs := consentLogs(t, a, c.child); len(logs) > 1 {
+			t.Fatalf("%s 操作ログが2件以上: %v", c.child, logs)
+		}
 	}
 }
 

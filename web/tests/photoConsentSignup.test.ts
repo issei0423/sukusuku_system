@@ -57,7 +57,7 @@ describe('新規登録で写真の利用同意を聞く', () => {
   it('コードの確認は、いまの段階を返す（園児名は返さない）', async () => {
     setConsent('C007', '1');
     const code = await api.issueOneInvitationCode(admin, 'C007', 30);
-    expect(await api.verifyInvitationCode(code)).toEqual({ ok: true, photo_consent_level: '1' });
+    expect(await api.verifyInvitationCode(code)).toEqual({ ok: true, photo_consent_level: '1', photo_consent_choice: true });
   });
 
   it.each([[undefined], [''], ['0'], ['4'], ['あ']])('初期値のままの園児は、選ばないと登録できない（%s）', async (v) => {
@@ -93,7 +93,7 @@ describe('新規登録で写真の利用同意を聞く', () => {
   it('すでに決まっている園児は、選択を見ず、変えない。選択が無くても登録できる', async () => {
     setConsent('C006', '2');
     const code = await api.issueOneInvitationCode(admin, 'C006', 30);
-    expect(await api.verifyInvitationCode(code)).toEqual({ ok: true, photo_consent_level: '2' });
+    expect(await api.verifyInvitationCode(code)).toEqual({ ok: true, photo_consent_level: '2', photo_consent_choice: false });
     await api.signUpGuardian(signUpInput(code, { photo_consent_level: '3' }));
     expect(consentOf('C006')).toBe('2');
     expect(consentLogs('C006')).toHaveLength(0);
@@ -105,20 +105,21 @@ describe('新規登録で写真の利用同意を聞く', () => {
 });
 
 describe('お子さまの追加で写真の利用同意を聞く', () => {
-  const codeHanako = 'QRST-9012-UVWX'; // C002（遠藤 花子）の未使用のコード
+  const codeHanako = 'QRST-9012-UVWX'; // C002（遠藤 花子。遠藤さん G002 がつながっている）の未使用のコード
 
-  it('初期値のままの園児は、選ばないと追加できず、何も書かない。選べば追加でき、同意が上がる', async () => {
-    setConsent('C002', '1');
-    expect((await api.verifyInvitationCode(codeHanako, taroGuardian)).photo_consent_level).toBe('1');
+  it('保護者がまだいない・初期値のままの園児は、選ばないと追加できず、何も書かない。選べば追加でき、同意が上がる', async () => {
+    setConsent('C010', '1');
+    const code = await api.issueOneInvitationCode(admin, 'C010', 30);
+    expect(await api.verifyInvitationCode(code, taroGuardian)).toMatchObject({ photo_consent_level: '1', photo_consent_choice: true });
     for (const v of [undefined, '', '9'] as const) {
-      await expect(api.addChild(taroGuardian, codeHanako, '母', v as PhotoConsentLevel | undefined)).rejects.toThrow(MSG.photoConsentRequired);
+      await expect(api.addChild(taroGuardian, code, '母', v as PhotoConsentLevel | undefined)).rejects.toThrow(MSG.photoConsentRequired);
     }
-    expect(codeStatus(codeHanako)).toBe('1');
-    expect(db.guardianChildren.some((g) => g.guardian_id === 'G001' && g.child_id === 'C002')).toBe(false);
+    expect(codeStatus(code)).toBe('1');
+    expect(db.guardianChildren.some((g) => g.guardian_id === 'G001' && g.child_id === 'C010')).toBe(false);
 
-    await api.addChild(taroGuardian, codeHanako, '母', '2');
-    expect(consentOf('C002')).toBe('2');
-    const logs = consentLogs('C002');
+    await api.addChild(taroGuardian, code, '母', '2');
+    expect(consentOf('C010')).toBe('2');
+    const logs = consentLogs('C010');
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({
       account_id: 6, function_type: '6', operation_type: '2',
@@ -127,10 +128,40 @@ describe('お子さまの追加で写真の利用同意を聞く', () => {
   });
 
   it('すでに決まっている園児は、選択を見ず、変えない', async () => {
-    setConsent('C002', '3');
-    await api.addChild(taroGuardian, codeHanako, '母', '1');
-    expect(consentOf('C002')).toBe('3');
+    setConsent('C010', '3');
+    const code = await api.issueOneInvitationCode(admin, 'C010', 30);
+    expect(await api.verifyInvitationCode(code, taroGuardian)).toMatchObject({ photo_consent_level: '3', photo_consent_choice: false });
+    await api.addChild(taroGuardian, code, '母', '1');
+    expect(consentOf('C010')).toBe('3');
+    expect(consentLogs('C010')).toHaveLength(0);
+  });
+
+  it('すでに保護者がつながっている園児は、同意が初期値のままでも選ばせず、追加で動かさない', async () => {
+    setConsent('C002', '1');
+    expect(await api.verifyInvitationCode(codeHanako, taroGuardian)).toMatchObject({ photo_consent_level: '1', photo_consent_choice: false });
+    await api.addChild(taroGuardian, codeHanako, '母', '3');
+    expect(consentOf('C002')).toBe('1');
     expect(consentLogs('C002')).toHaveLength(0);
+  });
+});
+
+describe('2人目の保護者の登録では、1人目が決めた同意を動かさない', () => {
+  it.each([['C011', '1'], ['C012', '3']] as const)('%s：1人目が「%s」を選んだあと、2人目は選べず、同意はそのまま', async (childId, first) => {
+    setConsent(childId, '1');
+    const code1 = await api.issueOneInvitationCode(admin, childId, 30);
+    await api.signUpGuardian(signUpInput(code1, { email: `first.${childId}@example.jp`, photo_consent_level: first }));
+    expect(consentOf(childId)).toBe(first);
+
+    const code2 = await api.issueOneInvitationCode(admin, childId, 30);
+    expect(await api.verifyInvitationCode(code2)).toEqual({ ok: true, photo_consent_level: first, photo_consent_choice: false });
+    const other = first === '3' ? '2' : '3';
+    await api.signUpGuardian(signUpInput(code2, { email: `second.${childId}@example.jp`, photo_consent_level: other }));
+    expect(consentOf(childId)).toBe(first);
+    // 選択が無くても登録できる
+    const code3 = await api.issueOneInvitationCode(admin, childId, 30);
+    await api.signUpGuardian(signUpInput(code3, { email: `third.${childId}@example.jp`, photo_consent_level: undefined }));
+    expect(consentOf(childId)).toBe(first);
+    expect(consentLogs(childId).length).toBeLessThanOrEqual(1);
   });
 });
 

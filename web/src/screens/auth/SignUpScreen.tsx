@@ -4,7 +4,7 @@
  *
  * 段階を1画面の中で上から順に踏ませる。招待コードが確認できるまで (2)(3) を操作できない。
  * 園児名を画面に表示しない。招待コードだけでは誰の保護者かを名乗る前の段階であるため。
- * 写真の利用同意は、園児の同意が初期値のままなら選んでもらう（必須）。すでに決まっていれば示すだけ
+ * 写真の利用同意は、園児に保護者がまだおらず同意が初期値のままなら選んでもらう（必須）。そうでなければ示すだけ
  * （GitHub Issue #435。2026-12-04 持ち主の判断）。
  */
 import { useState } from 'react';
@@ -36,6 +36,7 @@ export default function SignUpScreen() {
   const [codeOk, setCodeOk] = useState(false);
   // 確かめた園児のいまの写真の利用同意。初期値のままなら選んでもらい（photoConsent）、決まっていれば示すだけ
   const [consentCurrent, setConsentCurrent] = useState<PhotoConsentLevel | undefined>(undefined);
+  const [consentChoice, setConsentChoice] = useState<boolean | undefined>(undefined);
   const [photoConsent, setPhotoConsent] = useState<PhotoConsentLevel | null>(null);
   /*
    * 同意した規約の版。同意のチェックを入れたときに画面に出していた版を持ち、登録のときに送る。
@@ -62,6 +63,7 @@ export default function SignUpScreen() {
     try {
       const r = await api.verifyInvitationCode(code);
       setConsentCurrent(r.photo_consent_level);
+      setConsentChoice(r.photo_consent_choice);
       setCodeOk(true);
     } catch (e) {
       setCodeOk(false);
@@ -79,7 +81,7 @@ export default function SignUpScreen() {
     // 続柄は必須（画面詳細図 2-3 項目11「選ばないと登録できない」）。文言はサーバ（server/api_auth.go）と同じ
     if (!relationship) { setError('続柄は 母・父・祖母・祖父・その他 から選んでください'); return; }
     // 写真の利用同意は、選ぶ必要があるときは必須（サーバと同じ文言）
-    if (needsPhotoConsentChoice(consentCurrent) && !photoConsent) { setError(MSG.photoConsentRequired); return; }
+    if (needsPhotoConsentChoice(consentChoice) && !photoConsent) { setError(MSG.photoConsentRequired); return; }
     const emailError = validateEmail(email);
     if (emailError) { setError(emailError); return; }
     // 8〜128文字（文字数で数える）。よく使われるパスワードは使えない（基本設計書 4-9・6-3。GitHub Issue #159）
@@ -91,7 +93,7 @@ export default function SignUpScreen() {
       const u = await api.signUpGuardian({
         code, email, password, guardian_name: name, relationship,
         terms_agreed: true, terms_version: agreedVersion,
-        photo_consent_level: needsPhotoConsentChoice(consentCurrent) ? photoConsent ?? undefined : undefined,
+        photo_consent_level: needsPhotoConsentChoice(consentChoice) ? photoConsent ?? undefined : undefined,
       });
       setEntrance('guardian');
       setUser(u);
@@ -137,7 +139,7 @@ export default function SignUpScreen() {
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <Field label="招待コード" required style={{ flex: '1 1 210px' }}>
             <input type="text" value={code} placeholder="ABCD-1234-EFGH"
-              onChange={(e) => { setCode(e.target.value); setCodeOk(false); setConsentCurrent(undefined); setPhotoConsent(null); }} />
+              onChange={(e) => { setCode(e.target.value); setCodeOk(false); setConsentCurrent(undefined); setConsentChoice(undefined); setPhotoConsent(null); }} />
           </Field>
           <button onClick={verify} disabled={!code.trim()}><ConfirmIcon />コードを確認する</button>
         </div>
@@ -177,7 +179,7 @@ export default function SignUpScreen() {
               <option>母</option><option>父</option><option>祖母</option><option>祖父</option><option>その他</option>
             </select>
           </Field>
-          <PhotoConsentChoice name="signup-photo-consent" current={consentCurrent} value={photoConsent} onChange={setPhotoConsent} />
+          <PhotoConsentChoice name="signup-photo-consent" current={consentCurrent} choice={consentChoice} value={photoConsent} onChange={setPhotoConsent} />
           <Field label="メールアドレス" required>
             <input type="email" value={email} autoComplete="username" onChange={(e) => setEmail(e.target.value)} />
           </Field>

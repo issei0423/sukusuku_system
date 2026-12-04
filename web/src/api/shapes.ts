@@ -805,10 +805,13 @@ export interface InvitationPreview {
   /** 【仮置き】ダイアログの続柄の初期値（最初に登録したときの続柄。設計は渡し方を決めていない。web/仮置き値.md） */
   relationship?: string;
   /**
-   * その園児のいまの写真の利用同意（園児名は返さない新規登録の途中にも入る）。'1'（初期値）のあいだは登録で選んでもらい、
-   * それ以外はすでに決まっているので示すだけ（server/api_guardian.go の photoConsentOnJoin。GitHub Issue #435）
+   * その園児のいまの写真の利用同意と、この登録で選んでもらうか（園児名は返さない新規登録の途中にも入る）。
+   * 選んでもらうのは、園児に紐づいている保護者がまだ1人もおらず、同意が初期値（'1'）のときだけ。
+   * 偽ならすでに決まっている・ほかの保護者がつながっているので、いまの段階を示すだけ
+   * （server/api_guardian.go の photoConsentChoiceNeeded。GitHub Issue #435）
    */
   photo_consent_level?: PhotoConsentLevel;
+  photo_consent_choice?: boolean;
 }
 
 /** POST /api/guardian/children の応答（詳細設計書「お子さまの追加」(4-15 (1))） */
