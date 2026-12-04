@@ -379,7 +379,6 @@ test.describe('不正アクセス', () => {
       ['GET', '/api/diaries/pending'],
       ['POST', `/api/diaries/${p.D_Y}/approve`, {}],
       ['GET', '/api/nap/report?format=csv'],
-      ['POST', '/api/handouts', { title: '受入 08-007' }],
       ['POST', '/api/development/share-settings', {}],
       ['POST', '/api/classes', { fiscal_year: 2026, class_name: '受入 08-007', age_class: 1, staff_ids: [] }],
       ['POST', '/api/phrases', { phrase_scope: '1', body: '受入 08-007' }],

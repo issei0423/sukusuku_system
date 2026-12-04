@@ -326,6 +326,15 @@ function canUseClass(user: SessionUser, classId: number): boolean {
 }
 
 /**
+ * その職員が、そのクラスの午睡チェックを開始・終了・記録できるか。canUseClass に、フリーの全クラスを足したもの。
+ * フリーはどのクラスの午睡チェックでも開始・記録ができ、担任は自クラスだけ。日誌・連絡帳などには広げない（canUseClass は変えない）。
+ * Issue #437（2026-12-04 持ち主の判断）。サーバ側は server/scope.go の canUseNapClass
+ */
+function canUseNapClass(user: SessionUser, classId: number): boolean {
+  return canUseClass(user, classId) || (isFreeStaff(user) && canReadClass(user, classId));
+}
+
+/**
  * 【仮置き】招待コードの有効日数は 1〜365 日とする。0 や負の値を通すと、発行した時点で
  * 期限切れ・当日期限のコードができる（GitHub Issue #100）
  */
@@ -366,6 +375,14 @@ export function canSeeChild(user: SessionUser, childId: string): boolean {
 export function canReadChild(user: SessionUser, childId: string): boolean {
   if (isFreeStaff(user)) return db.children.some((c) => c.child_id === childId && !c.is_deleted && c.enrollment_status === '1');
   return canSeeChild(user, childId);
+}
+
+/**
+ * その職員が、その園児の午睡の記録（確認・異常時の記録）を付けられるか。canSeeChild に、フリーの在籍中の園児を足したもの
+ * （canReadChild と同じ範囲。Issue #437）。サーバ側は server/scope.go の canRecordNapChild
+ */
+function canRecordNapChild(user: SessionUser, childId: string): boolean {
+  return isFreeStaff(user) ? canReadChild(user, childId) : canSeeChild(user, childId);
 }
 
 /**
@@ -2298,7 +2315,7 @@ export const napApi = {
 
   async startSession(user: SessionUser, classId: number, date: string): Promise<NapSession> {
     if (user.role === '3') return fail('午睡チェックは職員のみが行えます');
-    if (!canUseClass(user, classId)) return fail('このクラスの午睡チェックを開始する権限がありません');
+    if (!canUseNapClass(user, classId)) return fail('このクラスの午睡チェックを開始する権限がありません');
     // 【仮置き】開始できるのは当日だけとする（GitHub Issue #97）。記録は起きたときに付けるものである
     if (date !== today()) return fail('午睡チェックは当日のぶんだけ開始できます');
     autoCloseNapSessions();
@@ -2325,7 +2342,7 @@ export const napApi = {
     autoCloseNapSessions();
     const s = db.napSessions.find((x) => x.nap_session_id === sessionId);
     if (!s) return fail('午睡チェックが見つかりません');
-    if (!canUseClass(user, s.class_id)) return fail('このクラスの午睡チェックを終了する権限がありません');
+    if (!canUseNapClass(user, s.class_id)) return fail('このクラスの午睡チェックを終了する権限がありません');
     if (s.ended_at !== null) return fail('この午睡チェックはすでに終了しています。画面を読み込み直してください');
     s.ended_staff_id = user.staff_id;
     s.ended_at = now();
@@ -2378,13 +2395,13 @@ export const napApi = {
     // 体温は小数第1位まで。範囲（30.0〜43.0℃）の外は画面で確かめるだけで、記録は妨げない
     // （基本設計書「入力項目の制約値」(4-9)。GitHub Issue #165）。サーバ側は server/api_nap.go の handleNapRecord
     if (input.temperature !== null && !isOneDecimal(input.temperature)) return fail('体温は小数第1位までで入力してください');
-    if (!canSeeChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
+    if (!canRecordNapChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
     // 終了した実施へは記録しない。自動で解除された直後に、開いたままの画面から記録が付くのを防ぐ
     // （GitHub Issue #97）
     autoCloseNapSessions();
     const session = db.napSessions.find((x) => x.nap_session_id === sessionId);
     if (!session) return fail('午睡チェックが見つかりません');
-    if (!canUseClass(user, session.class_id)) return fail('このクラスの午睡チェックを記録する権限がありません');
+    if (!canUseNapClass(user, session.class_id)) return fail('このクラスの午睡チェックを記録する権限がありません');
     // 記録は、その園児のクラスの実施に付ける。管理者でも、ほかのクラスの園児を付けさせない（異常時の記録と同じ。GitHub Issue #158）
     if (!db.classChildren.some((cc) => cc.class_id === session.class_id && cc.child_id === input.child_id)) {
       return fail('この園児のクラスの午睡チェックではありません。園児のクラスの午睡チェックへ記録してください');
@@ -2426,11 +2443,11 @@ export const napApi = {
     if (problem) return fail(problem);
     const noticeProblem = guardianNoticeProblem(input, foundAt);
     if (noticeProblem) return fail(noticeProblem);
-    if (!canSeeChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
+    if (!canRecordNapChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
     autoCloseNapSessions();
     const session = db.napSessions.find((x) => x.nap_session_id === sessionId);
     if (!session) return fail('午睡チェックが見つかりません');
-    if (!canUseClass(user, session.class_id)) return fail('このクラスの午睡チェックへ記録する権限がありません');
+    if (!canUseNapClass(user, session.class_id)) return fail('このクラスの午睡チェックへ記録する権限がありません');
     if (!db.classChildren.some((cc) => cc.class_id === session.class_id && cc.child_id === input.child_id)) {
       return fail('この園児のクラスの午睡チェックではありません。園児のクラスの午睡チェックへ記録してください');
     }
@@ -2497,7 +2514,8 @@ export const napApi = {
     // 起票したヒヤリハットの文は添えない。一般（保育士）もこの一覧を読めるため、日誌を開けるかどうかと関わりなく
     // 日誌の本文が読めてしまう。ヒヤリハット側の文は帳票（napReport。管理者だけ）が出す。サーバ側も同じ
     return ok(db.napAbnormals
-      .filter((a) => canSeeChild(user, a.child_id))
+      // フリーは在籍中の全園児の記録を読める（canReadChild。Issue #437）。担任は自クラスの園児だけ。起票（raiseIncidentDiary）は広げない
+      .filter((a) => canReadChild(user, a.child_id))
       .sort((a, b) => b.found_at.localeCompare(a.found_at) || b.nap_abnormal_id - a.nap_abnormal_id)
       .map((a) => abnormalRow(user, a)));
   },
@@ -4660,7 +4678,9 @@ const handoutApi = {
   },
 
   /**
-   * 配布物を掲載する。管理者のみ
+   * 配布物を掲載する。職員（管理者・一般）が行える。保護者は掲載できない
+   * あて先は、管理者は園全体とどのクラスでも、一般は園全体と自分の担任クラスだけ（担任クラスの無い一般は園全体だけ）。
+   * Go サーバ（server/api_handout.go の handlePostHandout）と同じ規則（Issue #436。2026-12-04 持ち主の判断）
    * 掲載したことは、園全体向けなら園チャット、クラス向けならそのクラスグループへ知らせる
    */
   async postHandout(
@@ -4668,7 +4688,7 @@ const handoutApi = {
     input: { handout_type: string; title: string; target_month: string; class_id: number | null;
              file_name: string; file_type: string; file_size: number },
   ): Promise<Handout> {
-    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const title = input.title.trim();
     if (!(input.handout_type in HANDOUT_TYPE)) return fail('種類を選んでください');
     if (!title) return fail('題名を入力してください');
@@ -4679,9 +4699,12 @@ const handoutApi = {
     if (!allowed.includes(input.file_type)) return fail('掲載できるのは PDF・JPEG・PNG のファイルです');
     const maxMB = settingNumber('attachment.max_size_mb', 10);
     if (!(input.file_size > 0) || input.file_size > maxMB * 1024 * 1024) return fail(`ファイルは${maxMB}MB までです`);
-    if (input.class_id !== null
-      && !db.classes.some((c) => c.class_id === input.class_id && c.fiscal_year === db.FISCAL_YEAR)) {
-      return fail('対象のクラスが見つかりません');
+    if (input.class_id !== null) {
+      // 一般は自分の担任クラスにだけ掲載できる（存在の有無を推測させないよう、存在確認より先に判定する）
+      if (!canUseClass(user, input.class_id)) return fail('掲載できるのは、園全体と自分のクラスだけです');
+      if (!db.classes.some((c) => c.class_id === input.class_id && c.fiscal_year === db.FISCAL_YEAR)) {
+        return fail('対象のクラスが見つかりません');
+      }
     }
 
     const h: Handout = {
@@ -4709,11 +4732,15 @@ const handoutApi = {
     return ok(h);
   },
 
-  /** 配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。管理者のみ */
+  /**
+   * 配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。
+   * 取り下げられるのは、掲載した本人と管理者（Issue #436。2026-12-04 持ち主の判断。server/api_handout.go の handleWithdrawHandout）
+   */
   async withdrawHandout(user: SessionUser, handoutId: number): Promise<void> {
-    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const h = db.handouts.find((x) => x.handout_id === handoutId && !x.is_deleted);
     if (!h) return fail('配布物が見つかりません');
+    if (user.role !== '1' && h.posted_staff_id !== user.staff_id) return fail('取り下げられるのは、掲載した本人と管理者だけです');
     h.is_deleted = true;
     // 掲載の知らせも取り消す。知らせだけが残ると、開いても見つからない配布物へ案内し続けることになる
     const notices = db.chatMessages
@@ -5330,7 +5357,9 @@ function napSleepTarget(user: SessionUser, sessionId: number, childId: string): 
   const session = db.napSessions.find((s) => s.nap_session_id === sessionId);
   if (!session) return { error: MSG.napNotStarted };
   const enrolled = db.classChildren.some((cc) => cc.class_id === session.class_id && cc.child_id === childId);
-  if (!canUseClass(user, session.class_id) || !enrolled || !contactAccess(user, childId).write) return { error: MSG.contactForbidden };
+  // 担任は自クラスの園児だけ、フリーは全クラスの在籍中の園児（server/scope.go の canUseNapClass・canWriteNapSleep。Issue #437）
+  const access = contactAccess(user, childId);
+  if (!canUseNapClass(user, session.class_id) || !enrolled || !(access.write || (isFreeStaff(user) && access.read))) return { error: MSG.contactForbidden };
   if (session.ended_at) return { error: MSG.sessionEnded };
   return { session };
 }

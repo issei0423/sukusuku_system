@@ -2,8 +2,9 @@
  * 配布物管理画面（職員・タブレット／PC）
  * 典拠：図/画面詳細図.md「配布物管理画面」
  *
- * 掲載と取り下げは管理者だけが行う。園全体への発信は園としての意思表示であり、
- * 園チャットへ投稿できるのが管理者だけであるのと同じ扱いにする。一般は閲覧のみ。
+ * 掲載は職員（管理者・一般）が行える。あて先は、管理者は園全体とどのクラスでも、一般は園全体と自分の担任クラスだけ
+ * （担任クラスの無い一般は園全体だけ）。取り下げられるのは、掲載した本人と管理者。
+ * 経緯：当初は管理者だけとしていたが、効率化のために広げた（Issue #436。2026-12-04 持ち主の判断）。
  * 掲載すると、園全体向けは園チャット、クラス向けはそのクラスグループへ知らせが流れる。
  */
 import { useState } from 'react';
@@ -23,7 +24,10 @@ import { BackIcon, AddIcon, CloseIcon, UndoIcon, ForwardIcon } from '../../compo
 export default function StaffHandoutsScreen() {
   const { user } = useSession();
   const isAdmin = user!.role === '1';
-  const classesForUser = selectableClasses(user!);
+  // 掲載のあて先にできるクラス。一般は自分の担任クラスだけ（selectableClasses はフリーに全クラスを返すため絞る）
+  const classesForUser = selectableClasses(user!).filter((c) => isAdmin || c.class_id === user!.class_id);
+  // 取り下げられるのは、掲載した本人と管理者
+  const canWithdraw = (h: Handout) => isAdmin || h.posted_staff_id === user!.staff_id;
 
   const [type, setType] = useState('');
   const [tick, setTick] = useState(0);
@@ -86,7 +90,7 @@ export default function StaffHandoutsScreen() {
         <Link className="btn btn-quiet btn-sm" to="/staff/chat"><BackIcon />チャットへ</Link>
         <h1>園からの配布物</h1>
         <div className="spacer" />
-        {isAdmin && <button className="btn-primary" onClick={openForm}><AddIcon />配布物を掲載する</button>}
+        <button className="btn-primary" onClick={openForm}><AddIcon />配布物を掲載する</button>
       </div>
 
       {error && <div style={{ marginBottom: 16 }}><Alert>{error}</Alert></div>}
@@ -127,7 +131,7 @@ export default function StaffHandoutsScreen() {
                     {/* 行から開くだけの「開く」はテキストと進む印、取り下げは確かめの窓を挟む危ない操作なので警告のテキスト（見直し m7a-05・m7a-17） */}
                     <div className="list-actions">
                       <button className="btn-sm btn-quiet" onClick={() => setOpened(h)}>開く<ForwardIcon /></button>
-                      {isAdmin && <button className="btn-sm btn-quiet btn-danger" onClick={() => setWithdrawing(h)}>取り下げ</button>}
+                      {canWithdraw(h) && <button className="btn-sm btn-quiet btn-danger" onClick={() => setWithdrawing(h)}>取り下げ</button>}
                     </div>
                   </td>
                 </tr>
@@ -142,7 +146,7 @@ export default function StaffHandoutsScreen() {
           園だより・献立表など、保護者があとから見返すものを掲載します。保護者は「チャット・お知らせ」の「園からの配布物」から、月ごとに見られます。
           <br />
           園全体向けはすべての保護者に、クラス向けはそのクラスに在籍する園児の保護者にだけ表示されます。
-          {!isAdmin && <><br />掲載と取り下げは管理者が行います。</>}
+          {!isAdmin && <><br />取り下げられるのは、掲載した本人と管理者です。</>}
         </div>
       </section>
 
