@@ -448,7 +448,7 @@ test.describe('送受信と参照範囲', () => {
       const ctx = await H.newApi(playwright);
       const g: H.NewGuardian = { email: `t03-${key}@example.jp`, password: createHash('sha256').update(`acceptance:03-050:${key}`).digest('hex').slice(0, 16), name: `受入 保護者 ${key}` };
       const res = await ctx.post('/api/signup', {
-        data: { code, email: g.email, password: g.password, guardian_name: g.name, relationship: '母', terms_agreed: true, terms_version: termsVersion, phone_number1: '090-0000-0303' },
+        data: { code, email: g.email, password: g.password, guardian_name: g.name, relationship: '母', terms_agreed: true, terms_version: termsVersion, phone_number1: '090-0000-0303', photo_consent_level: '1' },
       });
       expect(res.ok(), `前提：保護者 ${key} の新規登録（${res.status()}）`).toBe(true);
       return { g, ctx };

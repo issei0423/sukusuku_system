@@ -446,7 +446,9 @@ func (a *app) handleVerifyInvitationCode(w http.ResponseWriter, r *http.Request)
 		a.writeAddChildPreview(w, g, code)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	// 園児名は返さないが、写真の利用同意のいまの段階は返す（登録の画面が、選んでもらうか示すだけかを決めるため。GitHub Issue #435）
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "photo_consent_level": a.childPhotoConsent(code.ChildID),
+		"photo_consent_choice": a.photoConsentChoiceNeeded(code.ChildID)})
 }
 
 type signUpRequest struct {
@@ -460,6 +462,9 @@ type signUpRequest struct {
 	// （基本設計書「同意履歴（t_terms_agreement）」(5-2)。GitHub Issue #170）
 	TermsAgreed  bool   `json:"terms_agreed"`
 	TermsVersion string `json:"terms_version"`
+	// 写真の利用同意の選択（GitHub Issue #435。2026-12-04 持ち主の判断）。その園児に保護者がまだ1人もおらず同意が初期値のままのときだけ必須で、
+	// 選んだ段階を園児の同意にする。ほかの保護者がつながっている・すでに決まっていれば見ない（api_guardian.go の photoConsentChoiceNeeded）
+	PhotoConsentLevel string `json:"photo_consent_level"`
 }
 
 // guardianRelationships は続柄の選択肢（画面詳細図「新規登録画面（保護者）」(2-3) 項目11）
@@ -543,6 +548,11 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 	// 続柄は必須で、選択肢のどれか（画面詳細図 2-3 項目11）。お迎えに来る人が誰かを職員が確かめる手がかりになる（基本設計書 5-5）
 	if !guardianRelationships[req.Relationship] {
 		writeErr(w, http.StatusBadRequest, "続柄は 母・父・祖母・祖父・その他 から選んでください")
+		return
+	}
+	// 写真の利用同意（園児の同意が初期値のままのときは必須）
+	if msg := a.photoConsentChoiceError(code.ChildID, req.PhotoConsentLevel); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
 
@@ -644,9 +654,19 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 	tx.Exec(`INSERT OR IGNORE INTO t_chat_member (chat_room_id, account_id, joined_at)
 		SELECT chat_room_id, ?, ? FROM m_chat_room WHERE room_type = '1'`, accountID, now())
 
+	// 園児の写真の利用同意が初期値のままなら、選んだ段階へ上げる（GitHub Issue #435）
+	consentChanged, err := photoConsentOnJoin(tx, code.ChildID, guardianID, req.PhotoConsentLevel)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "登録に失敗しました")
+		return
+	}
+
 	if err := tx.Commit(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "登録に失敗しました")
 		return
+	}
+	if consentChanged {
+		a.logPhotoConsentOnJoin(accountID, code.ChildID, req.PhotoConsentLevel)
 	}
 
 	a.log(accountID, fnAccount, opCreate, "m_account", i64(accountID), s(code.ChildID), nil,

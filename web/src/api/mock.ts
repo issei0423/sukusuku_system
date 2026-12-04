@@ -4103,6 +4103,52 @@ function randomCode(): string {
   return `${randomFrom(alphabet, 4)}-${randomFrom(alphabet, 4)}-${randomFrom(alphabet, 4)}`;
 }
 
+/*
+ * 写真の利用同意を、登録のときに聞く（GitHub Issue #435。2026-12-04 持ち主の判断。server/api_guardian.go の photoConsentOnJoin と同じ規則）。
+ * 保護者が招待コードで登録するとき（新規登録・お子さまの追加）、選んだ段階を園児の同意にする。選択で決めるのは、その園児に
+ * 紐づいている保護者（有効・猶予中）がまだ1人もおらず、同意が初期値（'1'）のままのときだけ（photoConsentChoiceNeeded）。2人目以降の
+ * 登録で、1人目が決めた同意を動かさないため。そのほかは、送られた値を見ず、変えない。選ぶときは必須（'1'・'2'・'3'）。
+ * 2人以上が写った写真の確かめ（sendPhoto）は残るので、登録で同意しなかった家庭の子だけが止まる
+ */
+const PHOTO_CONSENT_INITIAL: PhotoConsentLevel = '1';
+
+/** 園児のいまの写真の利用同意。見つからなければ初期値 */
+function childPhotoConsent(childId: string): PhotoConsentLevel {
+  return findChild(childId)?.photo_consent_level ?? PHOTO_CONSENT_INITIAL;
+}
+
+/** 登録で写真の利用同意を選んでもらうか。園児に紐づいている保護者がまだ1人もおらず、同意が初期値のままのとき（server/api_guardian.go の photoConsentChoiceNeeded） */
+function photoConsentChoiceNeeded(childId: string): boolean {
+  return !db.guardianChildren.some((g) => g.child_id === childId && alreadyAdded(g.link_status))
+    && childPhotoConsent(childId) === PHOTO_CONSENT_INITIAL;
+}
+
+/** 登録の選択が足りないときの文言。選ぶ必要が無い（すでに保護者がいる・決まっている）か、正しく選んでいれば空 */
+function photoConsentChoiceError(childId: string, chosen: string | undefined): string {
+  if (!photoConsentChoiceNeeded(childId)) return '';
+  return chosen !== undefined && Object.prototype.hasOwnProperty.call(PHOTO_CONSENT, chosen) ? '' : MSG.photoConsentRequired;
+}
+
+/**
+ * 園児の同意が初期値のままで、guardianId 以外に紐づいている保護者（有効・猶予中）がいなければ、選んだ段階へ上げる。
+ * 上げたら true（操作ログを残す印。紐づけを書いたあとで呼ぶ。server/api_guardian.go の photoConsentOnJoin）
+ */
+function photoConsentOnJoin(childId: string, guardianId: string, chosen: string | undefined): boolean {
+  const child = findChild(childId);
+  if (!child || chosen === undefined || chosen === PHOTO_CONSENT_INITIAL || !Object.prototype.hasOwnProperty.call(PHOTO_CONSENT, chosen)) return false;
+  if (child.photo_consent_level !== PHOTO_CONSENT_INITIAL) return false;
+  if (db.guardianChildren.some((g) => g.child_id === childId && g.guardian_id !== guardianId && alreadyAdded(g.link_status))) return false;
+  child.photo_consent_level = chosen as PhotoConsentLevel;
+  child.updated_at = now();
+  return true;
+}
+
+/** 登録で写真の利用同意が変わったときの操作ログ（6・2。園児の編集と同じ項目名・変更のあった項目だけ） */
+function logPhotoConsentOnJoin(accountId: number, childId: string, chosen: string): void {
+  log(accountId, '6', '2', 'm_child', null, childId,
+    fieldsJSON([['写真の利用同意', PHOTO_CONSENT[PHOTO_CONSENT_INITIAL]]]), fieldsJSON([['写真の利用同意', PHOTO_CONSENT[chosen as PhotoConsentLevel]]]));
+}
+
 /**
  * 使える招待コードを引く。使えないときは、画面へ出す文言を返す（server/api_auth.go の lookupUsableCode と同じ規則・同じ文言）。
  * 新規登録の確認と送信、お子さまの追加（確認と追加）が使う。文言は基本設計書「メッセージ一覧」(4-12) の招待コードの4つ
@@ -4132,8 +4178,10 @@ const adminApi3 = {
     if (typeof c === 'string') return fail(c);
     // ログインしている保護者（お子さまの追加）には園児名を返す（server/api_guardian.go の writeAddChildPreview。決めたこと D-47）
     if (user && user.role === '3' && user.guardian_id && sessionAlive(user)) return addChildPreview(user.guardian_id, c);
-    // ログインしていない人（新規登録の途中）には園児名を返さない。誰の保護者かを名乗る前の段階であるため（画面詳細図 2-3）
-    return ok({ ok: true as const });
+    // ログインしていない人（新規登録の途中）には園児名を返さない。誰の保護者かを名乗る前の段階であるため（画面詳細図 2-3）。
+    // 写真の利用同意のいまの段階は返す（登録の画面が、選んでもらうか示すだけかを決めるため。server/api_auth.go の handleVerifyInvitationCode。
+    // GitHub Issue #435）
+    return ok({ ok: true as const, photo_consent_level: childPhotoConsent(c.child_id), photo_consent_choice: photoConsentChoiceNeeded(c.child_id) });
   },
 
   async signUpGuardian(
@@ -4141,6 +4189,8 @@ const adminApi3 = {
       code: string; email: string; password: string; guardian_name: string; relationship: string;
       /** 利用規約に同意したか（画面の「利用規約に同意します」）と、画面に出して同意を得た規約の版 */
       terms_agreed: boolean; terms_version: string;
+      /** 写真の利用同意の選択。園児の同意が初期値のままのときだけ必須（GitHub Issue #435） */
+      photo_consent_level?: PhotoConsentLevel;
     },
   ): Promise<SessionUser> {
     /*
@@ -4180,6 +4230,9 @@ const adminApi3 = {
     if (!GUARDIAN_RELATIONSHIPS.includes(input.relationship)) {
       return fail('続柄は 母・父・祖母・祖父・その他 から選んでください');
     }
+    // 写真の利用同意（園児の同意が初期値のままのときは必須。server/api_auth.go と同じ）
+    const consentError = photoConsentChoiceError(c.child_id, input.photo_consent_level);
+    if (consentError) return fail(consentError);
 
     const accountId = nextId();
     db.accounts.push({
@@ -4217,6 +4270,8 @@ const adminApi3 = {
     if (classRoom) db.chatMembers.push({ chat_room_id: classRoom.chat_room_id, account_id: accountId, joined_at: now(), left_at: null });
     const zenRoom = db.chatRooms.find((r) => r.room_type === '1');
     if (zenRoom) db.chatMembers.push({ chat_room_id: zenRoom.chat_room_id, account_id: accountId, joined_at: now(), left_at: null });
+    // 園児の写真の利用同意が初期値のままなら、選んだ段階へ上げる（GitHub Issue #435）
+    if (photoConsentOnJoin(c.child_id, guardianId, input.photo_consent_level)) logPhotoConsentOnJoin(accountId, c.child_id, input.photo_consent_level!);
 
     log(accountId, '7', '1', 'm_account', accountId, c.child_id, null, '保護者アカウントを自己登録');
     return ok(buildSessionUser(db.accounts.find((a) => a.account_id === accountId)!));
@@ -7371,7 +7426,8 @@ function firstRelationship(guardianId: string): string {
 function addChildPreview(guardianId: string, c: InvitationCode): Promise<InvitationPreview> {
   const link = db.guardianChildren.find((g) => g.guardian_id === guardianId && g.child_id === c.child_id);
   if (alreadyAdded(link?.link_status)) return fail(MSG.childAlreadyAdded);
-  return ok({ ok: true as const, child_name: findChild(c.child_id)?.child_name ?? '', relationship: firstRelationship(guardianId) });
+  return ok({ ok: true as const, child_name: findChild(c.child_id)?.child_name ?? '', relationship: firstRelationship(guardianId),
+    photo_consent_level: childPhotoConsent(c.child_id), photo_consent_choice: photoConsentChoiceNeeded(c.child_id) });
 }
 
 /**
@@ -7426,7 +7482,7 @@ const guardianApi = {
    * 書き込み（コードを使用済みに・紐づけ（終了の行は有効へ戻す）・個人チャットといまのクラスのクラスグループへ今の時刻で参加）は
    * 1つの処理にし、途中で失敗したら書いたものを全部戻す。操作ログは 7・1、知らせは参加したルームへ chat
    */
-  async addChild(user: SessionUser, code: string, relationship: string): Promise<AddChildResult> {
+  async addChild(user: SessionUser, code: string, relationship: string, photoConsent?: PhotoConsentLevel): Promise<AddChildResult> {
     if (user.role !== '3' || !user.guardian_id) return fail(MSG.guardianOnly);
     const guardianId = user.guardian_id;
     const c = usableInvitationCode(code);
@@ -7435,10 +7491,14 @@ const guardianApi = {
     if (alreadyAdded(existing?.link_status)) return fail(MSG.childAlreadyAdded);
     const rel = typeof relationship === 'string' ? relationship.trim() : '';
     if (!rel || tooLong(rel, RELATIONSHIP_MAX)) return fail(MSG.relationshipRequired);
+    // 写真の利用同意（園児の同意が初期値のままのときは必須。server/api_guardian.go と同じ）
+    const consentError = photoConsentChoiceError(c.child_id, photoConsent);
+    if (consentError) return fail(consentError);
 
     const at = now();
     const undo: (() => void)[] = [];
     const joined: number[] = [];
+    let consentChanged = false;
     try {
       // 1. 招待コードを使用済みにする
       const codeBefore = { status: c.status, used_account_id: c.used_account_id, used_at: c.used_at };
@@ -7465,6 +7525,14 @@ const guardianApi = {
 
       // 3・4. 個人チャットと、いまのクラスのクラスグループ。参加中ならそのまま、抜けていたら今の時刻で参加し直す
       joined.push(...joinRoomsOfChildNow(user.account_id, c.child_id, at, { undo, beforeJoin: () => addChildStep('join') }));
+
+      // 5. 写真の利用同意（初期値のままなら、選んだ段階へ）
+      const child = findChild(c.child_id);
+      if (child) {
+        const consentBefore = { photo_consent_level: child.photo_consent_level, updated_at: child.updated_at };
+        undo.push(() => { Object.assign(child, consentBefore); });
+        consentChanged = photoConsentOnJoin(c.child_id, guardianId, photoConsent);
+      }
     } catch {
       undo.reverse().forEach((f) => f());
       return fail(MSG.addChildFailed);
@@ -7472,6 +7540,7 @@ const guardianApi = {
     // 【仮置き】変更後の値の文（web/仮置き値.md。server/api_guardian.go と同じ）
     log(user.account_id, '7', '1', 't_guardian_child', user.account_id, c.child_id, null,
       existing ? '招待コードでお子さまを追加（終了していた紐づけを有効へ戻した）' : '招待コードでお子さまを追加');
+    if (consentChanged) logPhotoConsentOnJoin(user.account_id, c.child_id, photoConsent!);
     // 参加したルームの参加者へ（server/events.go の notifyRoomMembers）。保護者が参加したことを知らせる文は送らない
     joined.forEach((roomId) => publishRoomMembers(roomId));
     return ok({ ok: true as const, child_id: c.child_id });

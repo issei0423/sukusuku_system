@@ -72,11 +72,12 @@ function watch(viewer: SessionUser): LiveSignal[] {
 
 describe('招待コードの確認：ログインしている保護者にだけ園児名を返す（決めたこと D-47）', () => {
   it('ログインしていない人・職員には返さず、保護者には園児名と最初に登録したときの続柄を返す', async () => {
-    expect(await api.verifyInvitationCode(codeHanako)).toEqual({ ok: true });
-    expect(await api.verifyInvitationCode(codeHanako, teacher)).toEqual({ ok: true });
+    // 園児名・続柄は返さない。写真の利用同意のいまの段階だけは返す（登録の画面が、選んでもらうか示すだけかを決めるため。GitHub Issue #435）
+    expect(await api.verifyInvitationCode(codeHanako)).toEqual({ ok: true, photo_consent_level: '2', photo_consent_choice: false });
+    expect(await api.verifyInvitationCode(codeHanako, teacher)).toEqual({ ok: true, photo_consent_level: '2', photo_consent_choice: false });
     // 大文字小文字を区別せず、ハイフンは省いてよい（新規登録と同じ形）
     expect(await api.verifyInvitationCode('qrst9012uvwx', taroGuardian))
-      .toEqual({ ok: true, child_name: '遠藤 花子', relationship: '父' });
+      .toEqual({ ok: true, child_name: '遠藤 花子', relationship: '父', photo_consent_level: '2', photo_consent_choice: false });
     // 確かめるだけでは、コードを使わない
     expect(codeUse(codeHanako)).toBe('1/');
   });
