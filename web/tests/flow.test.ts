@@ -525,9 +525,40 @@ describe('園からの配布物（基本設計書「配布物の掲載と閲覧�
     expect((await api.handouts(admin3)).some((h) => h.handout_id === posted.handout_id)).toBe(true);
   });
 
-  it('掲載できるのは管理者だけ', async () => {
-    await expect(api.postHandout(teacher, input)).rejects.toThrow(/管理者のみ/);
-    await expect(api.postHandout(guardian, input)).rejects.toThrow(/管理者のみ/);
+  // 掲載は職員が行える。あて先は、一般は園全体と自分の担任クラスだけ（Issue #436。2026-12-04 持ち主の判断。server/api_handout_test.go と同じ観点）
+  const free: SessionUser = { ...teacher, account_id: 5, staff_id: 'S005', class_id: null, class_name: null };
+  const otherTeacher: SessionUser = { ...teacher, account_id: 5, staff_id: 'S005', class_id: 2, class_name: 'ひまわり組' };
+
+  it('一般の職員も、園全体向けと自分のクラス向けを掲載でき、掲載した本人として残る', async () => {
+    const whole = await api.postHandout(teacher, { ...input, title: '一般の園全体向け' });
+    const own = await api.postHandout(teacher, { ...input, title: '一般のさくら組向け', class_id: 1 });
+    expect(own.posted_staff_id).toBe('S003');
+    const rows = await api.handouts(guardian);
+    expect(rows.some((h) => h.handout_id === whole.handout_id)).toBe(true);
+    expect(rows.some((h) => h.handout_id === own.handout_id)).toBe(true);
+    // 掲載は操作ログに残る
+    expect(db.operationLogs.some((l) => l.target_table === 't_handout' && l.target_id === own.handout_id
+      && l.operation_type === '1' && l.account_id === 3)).toBe(true);
+  });
+
+  it('一般は自分のクラス以外には掲載できない。担任クラスの無い一般は園全体だけ', async () => {
+    const before = db.handouts.length;
+    await expect(api.postHandout(teacher, { ...input, class_id: 2 })).rejects.toThrow(/園全体と自分のクラスだけ/);
+    // 無いクラスも同じ断り方（存在を推測させない）
+    await expect(api.postHandout(teacher, { ...input, class_id: 999 })).rejects.toThrow(/園全体と自分のクラスだけ/);
+    await expect(api.postHandout(free, { ...input, class_id: 1 })).rejects.toThrow(/園全体と自分のクラスだけ/);
+    await expect(api.postHandout(free, { ...input, class_id: 2 })).rejects.toThrow(/園全体と自分のクラスだけ/);
+    expect(db.handouts.length).toBe(before);
+    await api.postHandout(free, { ...input, title: 'フリーの園全体向け' });
+    await api.postHandout(otherTeacher, { ...input, title: 'ひまわり組向け', class_id: 2 });
+  });
+
+  it('管理者は、どのクラスにも掲載できる', async () => {
+    for (const class_id of [null, 1, 2]) await api.postHandout(admin3, { ...input, class_id });
+  });
+
+  it('保護者は掲載できない', async () => {
+    await expect(api.postHandout(guardian, input)).rejects.toThrow(/職員のみ/);
   });
 
   it('PDF・JPEG・PNG 以外と、上限を超える大きさは掲載できない', async () => {
@@ -545,9 +576,30 @@ describe('園からの配布物（基本設計書「配布物の掲載と閲覧�
     expect(notice?.body).toContain('来月の献立表');
   });
 
-  it('取り下げると一覧から消える。取り下げられるのは管理者だけ', async () => {
+  it('取り下げられるのは、掲載した本人と管理者だけ', async () => {
+    const byTeacher = await api.postHandout(teacher, { ...input, title: '担任が掲載' });
+    const byAdmin = await api.postHandout(admin3, { ...input, title: '管理者が掲載' });
+    // ほかの一般も、一般が管理者の掲載を取り下げることも、保護者も、できない。状態は変わらない
+    await expect(api.withdrawHandout(otherTeacher, byTeacher.handout_id)).rejects.toThrow(/掲載した本人と管理者だけ/);
+    await expect(api.withdrawHandout(teacher, byAdmin.handout_id)).rejects.toThrow(/掲載した本人と管理者だけ/);
+    await expect(api.withdrawHandout(guardian, byTeacher.handout_id)).rejects.toThrow(/職員のみ/);
+    expect(db.handouts.find((h) => h.handout_id === byTeacher.handout_id)!.is_deleted).toBe(false);
+    expect(db.handouts.find((h) => h.handout_id === byAdmin.handout_id)!.is_deleted).toBe(false);
+    // 本人は取り下げられ、掲載の知らせも取り消され、操作ログに残る
+    await api.withdrawHandout(teacher, byTeacher.handout_id);
+    expect(db.handouts.find((h) => h.handout_id === byTeacher.handout_id)!.is_deleted).toBe(true);
+    expect(db.chatMessages.filter((m) => m.source_type === '4' && m.source_id === byTeacher.handout_id)
+      .every((m) => m.is_deleted)).toBe(true);
+    expect(db.operationLogs.some((l) => l.target_table === 't_handout' && l.target_id === byTeacher.handout_id
+      && l.operation_type === '4' && l.account_id === 3)).toBe(true);
+    // 管理者は、一般が掲載したものも取り下げられる
+    const again = await api.postHandout(teacher, { ...input, title: 'もう1本' });
+    await api.withdrawHandout(admin3, again.handout_id);
+    expect(db.handouts.find((h) => h.handout_id === again.handout_id)!.is_deleted).toBe(true);
+  });
+
+  it('取り下げると一覧から消える', async () => {
     const posted = await api.postHandout(admin3, { ...input, title: '取り下げる配布物' });
-    await expect(api.withdrawHandout(teacher, posted.handout_id)).rejects.toThrow(/管理者のみ/);
     await api.withdrawHandout(admin3, posted.handout_id);
     // 掲載の知らせも取り消される
     const notice = (await api.messages(guardian, 1)).find((m) => m.source_type === '4' && m.source_id === posted.handout_id)!;

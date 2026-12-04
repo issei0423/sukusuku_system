@@ -371,7 +371,7 @@ run('Go サーバとの結合', () => {
       await expect(http.api.postHandout(dummy, {
         handout_type: '3', title: '保護者からは掲載できない', target_month: month, class_id: null,
         file_name: 'x.pdf', file_type: 'application/pdf', file_size: 100,
-      })).rejects.toThrow(/管理者のみ/);
+      })).rejects.toThrow(/職員のみ/);
     } finally {
       await switchTo('nishida@hoiku.example.jp', 'pass1234', 'staff');
       await http.api.withdrawHandout(dummy, handout_id);

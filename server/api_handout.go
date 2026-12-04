@@ -139,15 +139,23 @@ func (a *app) handleHandouts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-/*
-handlePostHandout は配布物を掲載する。管理者のみ。
+const (
+	msgHandoutPostClass     = "掲載できるのは、園全体と自分のクラスだけです"
+	msgHandoutWithdrawOther = "取り下げられるのは、掲載した本人と管理者だけです"
+)
 
-園全体への発信は園としての意思表示であり、園チャットへ投稿できるのが管理者だけであるのと同じ扱いにする。
+/*
+handlePostHandout は配布物を掲載する。職員（管理者・一般）が行える。
+
+あて先は、管理者は園全体とどのクラスでも、一般は園全体と自分の担任クラスだけ（canUseClass）。
+担任クラスの無い一般（フリー）は園全体だけに掲載できる。保護者は掲載できない。
+経緯：当初は管理者だけとしていたが、一般の職員も掲載できたほうが効率がよいとして広げた
+（Issue #436。2026-12-04 持ち主の判断）。
 掲載したことは、園全体向けなら園チャット、クラス向けならそのクラスグループへ知らせる。
 通知の経路をチャットに一本化しておくため。
 */
 func (a *app) handlePostHandout(w http.ResponseWriter, r *http.Request) {
-	u, ok := a.requireAdmin(w, r)
+	u, ok := a.requireStaff(w, r)
 	if !ok {
 		return
 	}
@@ -192,6 +200,11 @@ func (a *app) handlePostHandout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ClassID != nil {
+		// 一般は自分の担任クラスにだけ掲載できる（存在の有無を推測させないよう、存在確認より先に判定する）
+		if !a.canUseClass(u, *req.ClassID) {
+			writeForbidden(w, msgHandoutPostClass)
+			return
+		}
 		var n int
 		a.db.QueryRow(`SELECT COUNT(*) FROM m_class WHERE class_id = ? AND fiscal_year = ?`,
 			*req.ClassID, fiscalYear).Scan(&n)
@@ -252,9 +265,12 @@ func (a *app) handlePostHandout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int64{"handout_id": id})
 }
 
-// handleWithdrawHandout は配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。管理者のみ
+/*
+handleWithdrawHandout は配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。
+取り下げられるのは、掲載した本人と管理者（Issue #436。2026-12-04 持ち主の判断）。
+*/
 func (a *app) handleWithdrawHandout(w http.ResponseWriter, r *http.Request) {
-	u, ok := a.requireAdmin(w, r)
+	u, ok := a.requireStaff(w, r)
 	if !ok {
 		return
 	}
@@ -264,12 +280,17 @@ func (a *app) handleWithdrawHandout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		title   string
-		classID sql.NullInt64
+		title    string
+		classID  sql.NullInt64
+		postedBy string
 	)
-	if err := a.db.QueryRow(`SELECT title, class_id FROM t_handout WHERE handout_id = ? AND is_deleted = 0`, id).
-		Scan(&title, &classID); err != nil {
+	if err := a.db.QueryRow(`SELECT title, class_id, posted_staff_id FROM t_handout WHERE handout_id = ? AND is_deleted = 0`, id).
+		Scan(&title, &classID, &postedBy); err != nil {
 		writeErr(w, http.StatusNotFound, "配布物が見つかりません")
+		return
+	}
+	if !u.isAdmin() && postedBy != u.staff() {
+		writeForbidden(w, msgHandoutWithdrawOther)
 		return
 	}
 	// 掲載の知らせ。取り下げると知らせも取り消すため、そのメッセージを見られる人にも知らせる（events.go）
