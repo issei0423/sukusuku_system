@@ -27,6 +27,8 @@ export const CLASS_TEXT = {
   pastReadOnly: '過年度のクラスは読むだけです。名前・年齢児・担任は変えられません。',
   ageChangeNote: '年齢児を変えると、午睡チェックの間隔（園児ごとに決めていない子）が変わります。',
   moveConfirm: (staff: string, cls: string) => `${staff}さんは${cls}の担任です。こちらへ移しますか。`,
+  // 【仮置き】web/仮置き値.md「設定画面のクラスの担任にいる停止した職員の注記」
+  stoppedDropped: (names: string) => `停止した職員（${names}さん）は担任から外れます。`,
 } as const;
 
 export default function ClassSettings() {
@@ -180,10 +182,16 @@ function AssignDialog({ target, sameYear, busy, onSave, onCancel }: {
 }) {
   const { user } = useSession();
   const staff = useAsync(() => api.staffAccounts(user!), []);
-  const [chosen, setChosen] = useState<string[]>(target.staff.map((s) => s.staff_id));
   const [confirming, setConfirming] = useState(false);
   // 停止した職員は出さない（詳細設計書「クラス」(2-14 (6))）
   const active = (staff.data ?? []).filter((r) => r.account.status === '1');
+  // 担任の初期値は、停止していない職員だけ。停止した職員は選べず外せないので、残すとサーバが選べない値として断る（職員の停止では担任の割り当てが消えない）。
+  // 職員の一覧を読み込む前は、担任の全員を仮に入れておき、読めたら停止した職員を外す
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const activeIds = new Set(active.map((r) => r.staff.staff_id));
+  const chosen = picked ?? target.staff.map((s) => s.staff_id).filter((id) => !staff.data || activeIds.has(id));
+  const setChosen = (f: (cur: string[]) => string[]) => setPicked(f(chosen));
+  const stopped = staff.data ? target.staff.filter((s) => !activeIds.has(s.staff_id)) : [];
   /** 同じ年度のほかのクラスの担任になっている職員と、そのクラス */
   const otherClassOf = (staffId: string) =>
     sameYear.find((c) => c.class_id !== target.class_id && c.staff.some((s) => s.staff_id === staffId));
@@ -206,6 +214,7 @@ function AssignDialog({ target, sameYear, busy, onSave, onCancel }: {
       ) : (
         <fieldset className="settings-field">
           <legend>担任にする職員</legend>
+          {stopped.length > 0 && <p className="muted">{CLASS_TEXT.stoppedDropped(stopped.map((s) => s.staff_name).join('・'))}</p>}
           <div className="settings-choices">
             {active.map((r) => (
               <label key={r.staff.staff_id} className="settings-choice">

@@ -304,3 +304,18 @@ export function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+
+/**
+ * 文字数を符号位置で数え、max 文字までに切る。入力欄の maxLength は UTF-16 で数えるため、
+ * 4バイトの字（𠮷 など）を含むと上限より手前で止まる。その代わりに使う
+ * （詳細設計書「検査の共通の規則」(4-1 (5))「文字数は文字（符号位置）で数える」。GitHub Issue #310）
+ */
+export function clipChars(v: string, max: number): string {
+  const chars = [...v];
+  return chars.length > max ? chars.slice(0, max).join('') : v;
+}
+
+/** 残りの文字数（符号位置で数える。0 より小さくしない）。入力欄の下に「残り n 文字」と示す（基本設計書「入力項目の制約値」(4-9)） */
+export function charsLeft(v: string, max: number): number {
+  return Math.max(0, max - [...v].length);
+}

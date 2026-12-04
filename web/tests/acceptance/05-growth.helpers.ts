@@ -334,6 +334,9 @@ export async function makeFamily(page: Page, pw: RequestFactory, child: ChildSpe
   await page.getByRole('button', { name: 'コードを確認する' }).click();
   await expect(page.getByRole('checkbox', { name: /利用規約に同意/ })).toBeEnabled();
   await checkAllConsents(page);
+  // 園児の写真の利用同意が初期値のままなら選ぶ欄が出る（GitHub Issue #435）。いまの前提を変えないよう「園内記録のみ」を選ぶ
+  const photoConsent = page.getByRole('radiogroup', { name: /写真の利用同意/ });
+  if (await photoConsent.count()) await photoConsent.getByRole('radio', { name: '園内記録のみ' }).check();
   await page.getByLabel(/保護者の氏名/).fill(`受入 保護者${who.label}`);
   await page.getByLabel(/続柄/).selectOption({ label: who.relationship });
   await page.getByLabel(/メールアドレス/).fill(email);
@@ -718,6 +721,8 @@ export async function openGrowthFromHome(page: Page, child: string) {
   await expect(page.getByRole('heading', { name: `${child}の成長の記録`, level: 1 })).toBeVisible();
 }
 export const homeRegion = (page: Page, child: string) => page.getByRole('region', { name: new RegExp(`${child}さんのきょう`) });
+/** 画面の下のタブの「成長」（成長の記録が届いていれば「新着」が添わる。2026-12-04 持ち主の判断：成長の新着はタブだけ） */
+export const growthTab = (page: Page) => page.getByRole('navigation', { name: '主な画面' }).getByRole('link', { name: /成長/ });
 export const growthBody = (page: Page) => page.getByRole('region', { name: '身長・体重' });
 export const achievements = (page: Page) => page.getByRole('region', { name: 'できたこと' });
 export const achievementItems = (page: Page) => achievements(page).getByRole('listitem').filter({ has: page.locator('time') });

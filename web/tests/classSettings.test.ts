@@ -65,4 +65,19 @@ describe('クラス（GET /api/classes?with_staff=1・POST /api/classes）', () 
     await expect(api.saveClass(admin, { class_id: c.class_id, fiscal_year: FY, class_name: c.class_name, age_class: c.age_class, staff_ids: ['S999'], updated_at: moved.updated_at }))
       .rejects.toThrow('選べない値が入っています。');
   });
+
+  it('担任をほかのクラスから移すと、移し元のクラスの版も進む（移していないクラスは変わらない）', async () => {
+    const dest = await named(FY, '受入 直した組');
+    const from = await named(FY, 'さくら組');
+    const other = await named(FY, 'ひまわり組');
+    expect(from.staff.some((s) => s.staff_id === 'S004')).toBe(true);
+    await api.saveClass(admin, { class_id: dest.class_id, fiscal_year: FY, class_name: dest.class_name, age_class: dest.age_class, staff_ids: ['S004'], updated_at: dest.updated_at });
+    const fromAfter = await named(FY, 'さくら組');
+    expect(fromAfter.staff.some((s) => s.staff_id === 'S004')).toBe(false);
+    expect(fromAfter.updated_at > from.updated_at).toBe(true);
+    expect((await named(FY, 'ひまわり組')).updated_at).toBe(other.updated_at);
+    // 移し元を読んだままの古い版では、直せない
+    await expect(api.saveClass(admin, { class_id: from.class_id, fiscal_year: FY, class_name: from.class_name, age_class: from.age_class, updated_at: from.updated_at }))
+      .rejects.toThrow('ほかの管理者がクラスを変えました。読み直してから変えてください。');
+  });
 });

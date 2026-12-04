@@ -11,7 +11,7 @@ import type {
   DevelopmentCheck, DevelopmentResultRecord, MealAmount, ContactEventType, Setting,
 } from './types';
 import type { GuardianNotice, GuardianNoticeMethod } from './types';
-import type { Allergy } from './types';
+import type { Allergy, PhotoConsentLevel } from './types';
 import type { BodyPosition, Breathing, Complexion } from './types';
 
 /** ログインの失敗理由。画面が分岐に使う（図/画面詳細図.md「職員用トップ／保護者用トップ」(2-1)） */
@@ -136,6 +136,8 @@ export interface DiaryTemplate {
   template_name: string;
   body: string;
   is_deleted: boolean;
+  /** 版。設定画面で直すときに送り返す（詳細設計書「日誌の雛形」(4-10 (5))） */
+  updated_at: string;
 }
 
 /** チャンネル。未読件数と投稿可否を添える（図/画面詳細図.md 4-1） */
@@ -631,6 +633,8 @@ export interface Phrase {
   phrase_scope: '1' | '2' | '3' | '4';
   body: string;
   display_order: number;
+  /** 版。設定画面で直すときに送り返す（詳細設計書「定型文」(4-10 (4))） */
+  updated_at: string;
 }
 
 /** 他児の名前に当たった本文の位置（符号位置。詳細設計書「誤りの応答」(4-1 (3)) の matches） */
@@ -804,6 +808,14 @@ export interface InvitationPreview {
   child_name?: string;
   /** 【仮置き】ダイアログの続柄の初期値（最初に登録したときの続柄。設計は渡し方を決めていない。web/仮置き値.md） */
   relationship?: string;
+  /**
+   * その園児のいまの写真の利用同意と、この登録で選んでもらうか（園児名は返さない新規登録の途中にも入る）。
+   * 選んでもらうのは、園児に紐づいている保護者がまだ1人もおらず、同意が初期値（'1'）のときだけ。
+   * 偽ならすでに決まっている・ほかの保護者がつながっているので、いまの段階を示すだけ
+   * （server/api_guardian.go の photoConsentChoiceNeeded。GitHub Issue #435）
+   */
+  photo_consent_level?: PhotoConsentLevel;
+  photo_consent_choice?: boolean;
 }
 
 /** POST /api/guardian/children の応答（詳細設計書「お子さまの追加」(4-15 (1))） */

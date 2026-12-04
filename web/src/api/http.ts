@@ -12,7 +12,7 @@ import type {
   Child, ClassRoom, ClassAdminRow, ClassSaveInput, Diary, SessionUser, Role, NapRecord, NapSession,
   PhysicalRecord, GrowthStandard, DevelopmentCheck, DevelopmentResultRecord,
   DevelopmentItem, DevelopmentCategory, ChatRoom, ChatMessage, Allergy, Paged, Sex, Handout,
-  CalendarMonth, CalendarEvent, CalendarEventInput,
+  CalendarMonth, CalendarEvent, CalendarEventInput, PhotoConsentLevel,
 } from './types';
 import type {
   LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView,
@@ -413,6 +413,8 @@ const apiAuth = {
     code: string; email: string; password: string; guardian_name: string; relationship: string;
     /** 利用規約に同意したかと、画面に出して同意を得た規約の版（GitHub Issue #170） */
     terms_agreed: boolean; terms_version: string;
+    /** 写真の利用同意の選択。園児の同意が初期値のままのときだけ必須（GitHub Issue #435） */
+    photo_consent_level?: PhotoConsentLevel;
   }): Promise<SessionUser> {
     const u = await post<SessionUser>('/api/signup', input);
     await loadReferenceFor(u);
@@ -909,6 +911,15 @@ const contactApi = {
     await loadReference();
     return saved;
   },
+  /* 設定画面の「定型文・雛形」（詳細設計書「定型文」(4-10 (4))・「日誌の雛形」(4-10 (5))。名前はモック（api/mock.ts の phraseSettingsApi）と同じ） */
+  savePhrase: (_u: SessionUser, input: { phrase_id?: number; phrase_scope: Phrase['phrase_scope']; body: string; updated_at?: string }) =>
+    post<Phrase>('/api/phrases', input),
+  orderPhrases: (_u: SessionUser, scope: Phrase['phrase_scope'], ids: number[]) =>
+    post<Phrase[]>('/api/phrases/order', { phrase_scope: scope, phrase_ids: ids }),
+  deletePhrase: (_u: SessionUser, phraseId: number) => del<{ ok: true }>(`/api/phrases/${phraseId}`),
+  saveDiaryTemplate: (_u: SessionUser, input: { diary_template_id?: number; record_type: DiaryTemplate['record_type']; template_name: string; body: string; updated_at?: string }) =>
+    post<DiaryTemplate>('/api/diaries/templates', input),
+  deleteDiaryTemplate: (_u: SessionUser, templateId: number) => del<{ ok: true }>(`/api/diaries/templates/${templateId}`),
   /* 文章の下書き（AI）（詳細設計書「経路」(8-2)。名前はモック（api/mock.ts の aiApi）と同じ） */
   aiStatus: (_u: SessionUser, target: AiTarget) =>
     get<{ available: boolean }>(`/api/ai/status${qs({ child_id: target.child_id, class_id: target.class_id })}`),
@@ -936,8 +947,8 @@ const guardianApi = {
    * お子さまの追加（詳細設計書「お子さまの追加」(4-15 (1))）。紐づけ・招待コードの使用済み・個人チャットとクラスグループへの参加を1つの処理で行う。
    * 参照表（園児名・自児の一覧）に加わった園児が載るよう、園児の登録と同じく読み直す
    */
-  async addChild(_u: SessionUser, code: string, relationship: string): Promise<AddChildResult> {
-    const r = await post<AddChildResult>('/api/guardian/children', { code, relationship });
+  async addChild(_u: SessionUser, code: string, relationship: string, photoConsent?: PhotoConsentLevel): Promise<AddChildResult> {
+    const r = await post<AddChildResult>('/api/guardian/children', { code, relationship, photo_consent_level: photoConsent });
     await loadReference();
     return r;
   },

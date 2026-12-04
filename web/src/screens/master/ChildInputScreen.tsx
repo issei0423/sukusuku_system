@@ -13,7 +13,7 @@ import { useSession } from '../../session';
 import { api, selectableClasses } from '../../api/client';
 import { Loading, ErrorBox, Field, Alert, Radios } from '../../components/ui';
 import { SEX, PHOTO_CONSENT } from '../../api/codes';
-import { today } from '../../api/util';
+import { charsLeft, clipChars, today } from '../../api/util';
 import type { Sex, PhotoConsentLevel } from '../../api/types';
 import type { ChildInput } from '../../api/client';
 import { BackIcon, AddIcon, CloseIcon, ForwardIcon } from '../../components/icons';
@@ -159,15 +159,22 @@ export default function ChildInputScreen() {
             <div className="muted">使われている番号の次を入れてあります。園で決めた番号があれば書き換えてください。</div>
           )}
           <Field label="氏名" required>
-            <input type="text" value={form.child_name} maxLength={50} onChange={(e) => set('child_name', e.target.value)} />
+            <input type="text" value={form.child_name} onChange={(e) => set('child_name', clipChars(e.target.value, 50))} />
           </Field>
+          {/*
+            残りの文字数を入力欄に示す。数え方は符号位置（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310）。
+            Field の子を入力欄1つにしておくと、ラベルと入力欄が結び付く（components/ui.tsx）ので、外に置く
+          */}
+          <div className="muted">残り {charsLeft(form.child_name, 50)} 文字</div>
           <Field label="よみ" required>
-            <input type="text" value={form.child_name_kana} maxLength={50} placeholder="ひらがなで入力"
-              onChange={(e) => set('child_name_kana', e.target.value)} />
+            <input type="text" value={form.child_name_kana} placeholder="ひらがなで入力"
+              onChange={(e) => set('child_name_kana', clipChars(e.target.value, 50))} />
           </Field>
+          <div className="muted">残り {charsLeft(form.child_name_kana, 50)} 文字</div>
           <Field label="呼び名">
-            <input type="text" value={form.nickname ?? ''} maxLength={20}
-              onChange={(e) => set('nickname', e.target.value)} />
+            <input type="text" value={form.nickname ?? ''}
+              onChange={(e) => set('nickname', clipChars(e.target.value, 20))} />
+            <div className="muted">残り {charsLeft(form.nickname ?? '', 20)} 文字</div>
             <div className="muted">連絡帳やメモでふだん呼んでいる名前（例：たっくん、ゆいちゃん）。ほかのお子さんの名前の注意と、AI へ送る前の置き換えに使います。</div>
           </Field>
           <Field label="生年月日" required>

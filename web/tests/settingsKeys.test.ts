@@ -41,7 +41,7 @@ const cases: [string, string[], string[]][] = [
   ['auth.lock_minutes', ['0', '1441'], ['1', '1440']],
   ['auth.remember_days', ['0', '91'], ['1', '90']],
   ['auth.temp_password_hours', ['0', '169'], ['1', '168']],
-  ['ui.auto_logout_minutes', ['4', '121'], ['5', '120']],
+  ['ui.auto_logout_minutes', ['1', '4', '121', '-1', '00'], ['0', '5', '120']], // 0 は「行わない」（Issue #434）
   ['ui.diary_lock_minutes', ['4', '61'], ['5', '60']],
   ['scope.handover_grace_days', ['0', '91'], ['1', '90']],
   ['scope.guardian_grace_days', ['0', '91'], ['1', '90']],

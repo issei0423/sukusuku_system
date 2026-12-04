@@ -17,7 +17,7 @@ import { DEFAULT_MILESTONE_MONTHS, parseMilestones, recommendedScheduleDate } fr
 import { CURRENT_TERMS_VERSION } from './mockDb';
 import type { AbnormalGuardianNoticeInput } from './shapes';
 import { GUARDIAN_NOTICE_METHOD_ORDER, RESTORE_LINK_DAYS } from './codes';
-import type { ClassAdminRow, ClassSaveInput, GuardianNoticeMethod } from './types';
+import type { ClassAdminRow, ClassSaveInput, DiaryTemplate, GuardianNoticeMethod, PhraseRecord } from './types';
 import type {
   Account, Child, ClassRoom, Diary, DiaryContactChange, DiaryIncident, SessionUser, Role,
   InvitationCode, NapRecord, NapSession, NapAbnormal, PhysicalRecord, GrowthStandard,
@@ -243,17 +243,25 @@ function childFields(childId: string): Field[] {
 }
 
 /**
- * 日誌・午睡チェック・発達チェック・身体測定・チャットのいずれかの記録が紐づいているか
+ * 連絡帳・日誌・午睡チェック・発達チェック・身体測定・チャットのいずれかの記録が紐づいているか
  * （基本設計書「園児情報の取消（誤登録の削除）」(4-4)）。論理削除した記録も、残っていて園児に紐づくため数える。
+ * 連絡帳は、家庭から・出来事（ねた・おきた・排せつなど）・園から・写真に写った園児・保護者が開いた時刻を数える（受け入れテスト 07-005、GitHub Issue #421）。
+ * 午睡チェックは、午睡の記録・異常・ねた・おきた（t_nap_sleep）を数える（GitHub Issue #421）。
  * チャットは、その園児の個人チャットのメッセージ（取消したものを含む）を数える（【仮置き】web/仮置き値.md）。
  * サーバ側は server/api_child_write.go の childHasRecords
  */
 function childHasRecords(childId: string): boolean {
   const personalRooms = new Set(db.chatRooms.filter((r) => r.room_type === '4' && r.child_id === childId)
     .map((r) => r.chat_room_id));
-  return db.diaries.some((d) => d.child_id === childId)
+  return db.contactHomes.some((h) => h.child_id === childId)
+    || db.contactEvents.some((e) => e.child_id === childId)
+    || db.contactFacilities.some((f) => f.child_id === childId)
+    || db.contactPhotoChildren.some((c) => c.child_id === childId)
+    || db.contactReads.some((r) => r.child_id === childId)
+    || db.diaries.some((d) => d.child_id === childId)
     || db.napRecords.some((r) => r.child_id === childId)
     || db.napAbnormals.some((r) => r.child_id === childId)
+    || db.napSleeps.some((r) => r.child_id === childId)
     || db.developmentChecks.some((r) => r.child_id === childId)
     || db.physicalRecords.some((r) => r.child_id === childId)
     || db.chatMessages.some((m) => personalRooms.has(m.chat_room_id));
@@ -318,6 +326,15 @@ function canUseClass(user: SessionUser, classId: number): boolean {
 }
 
 /**
+ * その職員が、そのクラスの午睡チェックを開始・終了・記録できるか。canUseClass に、フリーの全クラスを足したもの。
+ * フリーはどのクラスの午睡チェックでも開始・記録ができ、担任は自クラスだけ。日誌・連絡帳などには広げない（canUseClass は変えない）。
+ * Issue #437（2026-12-04 持ち主の判断）。サーバ側は server/scope.go の canUseNapClass
+ */
+function canUseNapClass(user: SessionUser, classId: number): boolean {
+  return canUseClass(user, classId) || (isFreeStaff(user) && canReadClass(user, classId));
+}
+
+/**
  * 【仮置き】招待コードの有効日数は 1〜365 日とする。0 や負の値を通すと、発行した時点で
  * 期限切れ・当日期限のコードができる（GitHub Issue #100）
  */
@@ -358,6 +375,14 @@ export function canSeeChild(user: SessionUser, childId: string): boolean {
 export function canReadChild(user: SessionUser, childId: string): boolean {
   if (isFreeStaff(user)) return db.children.some((c) => c.child_id === childId && !c.is_deleted && c.enrollment_status === '1');
   return canSeeChild(user, childId);
+}
+
+/**
+ * その職員が、その園児の午睡の記録（確認・異常時の記録）を付けられるか。canSeeChild に、フリーの在籍中の園児を足したもの
+ * （canReadChild と同じ範囲。Issue #437）。サーバ側は server/scope.go の canRecordNapChild
+ */
+function canRecordNapChild(user: SessionUser, childId: string): boolean {
+  return isFreeStaff(user) ? canReadChild(user, childId) : canSeeChild(user, childId);
 }
 
 /**
@@ -1213,7 +1238,8 @@ export const diaryApi = {
     return ok({ ...withDiaryNames(d), contact_changes: diaryContactChanges(d), ...(hidden.length ? { hidden_contact_items: hidden } : {}) });
   },
 
-  async templates(): Promise<typeof db.diaryTemplates> { return ok(db.diaryTemplates); },
+  // 取り消した雛形は呼び出しの一覧に返さない（詳細設計書「日誌の雛形」(4-10 (5))。server/api_diary.go の handleDiaryTemplates）
+  async templates(): Promise<typeof db.diaryTemplates> { return ok(db.diaryTemplates.filter((t) => !t.is_deleted).map((t) => ({ ...t }))); },
   async phrases(): Promise<string[]> { return ok(db.fixedPhrases); },
   /**
    * 日誌の添付。日誌本体と同じ参照範囲に従い、保護者には返さない（詳細設計書「日誌」(4-13)、
@@ -2290,7 +2316,7 @@ export const napApi = {
 
   async startSession(user: SessionUser, classId: number, date: string): Promise<NapSession> {
     if (user.role === '3') return fail('午睡チェックは職員のみが行えます');
-    if (!canUseClass(user, classId)) return fail('このクラスの午睡チェックを開始する権限がありません');
+    if (!canUseNapClass(user, classId)) return fail('このクラスの午睡チェックを開始する権限がありません');
     // 【仮置き】開始できるのは当日だけとする（GitHub Issue #97）。記録は起きたときに付けるものである
     if (date !== today()) return fail('午睡チェックは当日のぶんだけ開始できます');
     autoCloseNapSessions();
@@ -2317,7 +2343,7 @@ export const napApi = {
     autoCloseNapSessions();
     const s = db.napSessions.find((x) => x.nap_session_id === sessionId);
     if (!s) return fail('午睡チェックが見つかりません');
-    if (!canUseClass(user, s.class_id)) return fail('このクラスの午睡チェックを終了する権限がありません');
+    if (!canUseNapClass(user, s.class_id)) return fail('このクラスの午睡チェックを終了する権限がありません');
     if (s.ended_at !== null) return fail('この午睡チェックはすでに終了しています。画面を読み込み直してください');
     s.ended_staff_id = user.staff_id;
     s.ended_at = now();
@@ -2370,13 +2396,13 @@ export const napApi = {
     // 体温は小数第1位まで。範囲（30.0〜43.0℃）の外は画面で確かめるだけで、記録は妨げない
     // （基本設計書「入力項目の制約値」(4-9)。GitHub Issue #165）。サーバ側は server/api_nap.go の handleNapRecord
     if (input.temperature !== null && !isOneDecimal(input.temperature)) return fail('体温は小数第1位までで入力してください');
-    if (!canSeeChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
+    if (!canRecordNapChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
     // 終了した実施へは記録しない。自動で解除された直後に、開いたままの画面から記録が付くのを防ぐ
     // （GitHub Issue #97）
     autoCloseNapSessions();
     const session = db.napSessions.find((x) => x.nap_session_id === sessionId);
     if (!session) return fail('午睡チェックが見つかりません');
-    if (!canUseClass(user, session.class_id)) return fail('このクラスの午睡チェックを記録する権限がありません');
+    if (!canUseNapClass(user, session.class_id)) return fail('このクラスの午睡チェックを記録する権限がありません');
     // 記録は、その園児のクラスの実施に付ける。管理者でも、ほかのクラスの園児を付けさせない（異常時の記録と同じ。GitHub Issue #158）
     if (!db.classChildren.some((cc) => cc.class_id === session.class_id && cc.child_id === input.child_id)) {
       return fail('この園児のクラスの午睡チェックではありません。園児のクラスの午睡チェックへ記録してください');
@@ -2418,11 +2444,11 @@ export const napApi = {
     if (problem) return fail(problem);
     const noticeProblem = guardianNoticeProblem(input, foundAt);
     if (noticeProblem) return fail(noticeProblem);
-    if (!canSeeChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
+    if (!canRecordNapChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
     autoCloseNapSessions();
     const session = db.napSessions.find((x) => x.nap_session_id === sessionId);
     if (!session) return fail('午睡チェックが見つかりません');
-    if (!canUseClass(user, session.class_id)) return fail('このクラスの午睡チェックへ記録する権限がありません');
+    if (!canUseNapClass(user, session.class_id)) return fail('このクラスの午睡チェックへ記録する権限がありません');
     if (!db.classChildren.some((cc) => cc.class_id === session.class_id && cc.child_id === input.child_id)) {
       return fail('この園児のクラスの午睡チェックではありません。園児のクラスの午睡チェックへ記録してください');
     }
@@ -2489,7 +2515,8 @@ export const napApi = {
     // 起票したヒヤリハットの文は添えない。一般（保育士）もこの一覧を読めるため、日誌を開けるかどうかと関わりなく
     // 日誌の本文が読めてしまう。ヒヤリハット側の文は帳票（napReport。管理者だけ）が出す。サーバ側も同じ
     return ok(db.napAbnormals
-      .filter((a) => canSeeChild(user, a.child_id))
+      // フリーは在籍中の全園児の記録を読める（canReadChild。Issue #437）。担任は自クラスの園児だけ。起票（raiseIncidentDiary）は広げない
+      .filter((a) => canReadChild(user, a.child_id))
       .sort((a, b) => b.found_at.localeCompare(a.found_at) || b.nap_abnormal_id - a.nap_abnormal_id)
       .map((a) => abnormalRow(user, a)));
   },
@@ -4077,6 +4104,52 @@ function randomCode(): string {
   return `${randomFrom(alphabet, 4)}-${randomFrom(alphabet, 4)}-${randomFrom(alphabet, 4)}`;
 }
 
+/*
+ * 写真の利用同意を、登録のときに聞く（GitHub Issue #435。2026-12-04 持ち主の判断。server/api_guardian.go の photoConsentOnJoin と同じ規則）。
+ * 保護者が招待コードで登録するとき（新規登録・お子さまの追加）、選んだ段階を園児の同意にする。選択で決めるのは、その園児に
+ * 紐づいている保護者（有効・猶予中）がまだ1人もおらず、同意が初期値（'1'）のままのときだけ（photoConsentChoiceNeeded）。2人目以降の
+ * 登録で、1人目が決めた同意を動かさないため。そのほかは、送られた値を見ず、変えない。選ぶときは必須（'1'・'2'・'3'）。
+ * 2人以上が写った写真の確かめ（sendPhoto）は残るので、登録で同意しなかった家庭の子だけが止まる
+ */
+const PHOTO_CONSENT_INITIAL: PhotoConsentLevel = '1';
+
+/** 園児のいまの写真の利用同意。見つからなければ初期値 */
+function childPhotoConsent(childId: string): PhotoConsentLevel {
+  return findChild(childId)?.photo_consent_level ?? PHOTO_CONSENT_INITIAL;
+}
+
+/** 登録で写真の利用同意を選んでもらうか。園児に紐づいている保護者がまだ1人もおらず、同意が初期値のままのとき（server/api_guardian.go の photoConsentChoiceNeeded） */
+function photoConsentChoiceNeeded(childId: string): boolean {
+  return !db.guardianChildren.some((g) => g.child_id === childId && alreadyAdded(g.link_status))
+    && childPhotoConsent(childId) === PHOTO_CONSENT_INITIAL;
+}
+
+/** 登録の選択が足りないときの文言。選ぶ必要が無い（すでに保護者がいる・決まっている）か、正しく選んでいれば空 */
+function photoConsentChoiceError(childId: string, chosen: string | undefined): string {
+  if (!photoConsentChoiceNeeded(childId)) return '';
+  return chosen !== undefined && Object.prototype.hasOwnProperty.call(PHOTO_CONSENT, chosen) ? '' : MSG.photoConsentRequired;
+}
+
+/**
+ * 園児の同意が初期値のままで、guardianId 以外に紐づいている保護者（有効・猶予中）がいなければ、選んだ段階へ上げる。
+ * 上げたら true（操作ログを残す印。紐づけを書いたあとで呼ぶ。server/api_guardian.go の photoConsentOnJoin）
+ */
+function photoConsentOnJoin(childId: string, guardianId: string, chosen: string | undefined): boolean {
+  const child = findChild(childId);
+  if (!child || chosen === undefined || chosen === PHOTO_CONSENT_INITIAL || !Object.prototype.hasOwnProperty.call(PHOTO_CONSENT, chosen)) return false;
+  if (child.photo_consent_level !== PHOTO_CONSENT_INITIAL) return false;
+  if (db.guardianChildren.some((g) => g.child_id === childId && g.guardian_id !== guardianId && alreadyAdded(g.link_status))) return false;
+  child.photo_consent_level = chosen as PhotoConsentLevel;
+  child.updated_at = now();
+  return true;
+}
+
+/** 登録で写真の利用同意が変わったときの操作ログ（6・2。園児の編集と同じ項目名・変更のあった項目だけ） */
+function logPhotoConsentOnJoin(accountId: number, childId: string, chosen: string): void {
+  log(accountId, '6', '2', 'm_child', null, childId,
+    fieldsJSON([['写真の利用同意', PHOTO_CONSENT[PHOTO_CONSENT_INITIAL]]]), fieldsJSON([['写真の利用同意', PHOTO_CONSENT[chosen as PhotoConsentLevel]]]));
+}
+
 /**
  * 使える招待コードを引く。使えないときは、画面へ出す文言を返す（server/api_auth.go の lookupUsableCode と同じ規則・同じ文言）。
  * 新規登録の確認と送信、お子さまの追加（確認と追加）が使う。文言は基本設計書「メッセージ一覧」(4-12) の招待コードの4つ
@@ -4106,8 +4179,10 @@ const adminApi3 = {
     if (typeof c === 'string') return fail(c);
     // ログインしている保護者（お子さまの追加）には園児名を返す（server/api_guardian.go の writeAddChildPreview。決めたこと D-47）
     if (user && user.role === '3' && user.guardian_id && sessionAlive(user)) return addChildPreview(user.guardian_id, c);
-    // ログインしていない人（新規登録の途中）には園児名を返さない。誰の保護者かを名乗る前の段階であるため（画面詳細図 2-3）
-    return ok({ ok: true as const });
+    // ログインしていない人（新規登録の途中）には園児名を返さない。誰の保護者かを名乗る前の段階であるため（画面詳細図 2-3）。
+    // 写真の利用同意のいまの段階は返す（登録の画面が、選んでもらうか示すだけかを決めるため。server/api_auth.go の handleVerifyInvitationCode。
+    // GitHub Issue #435）
+    return ok({ ok: true as const, photo_consent_level: childPhotoConsent(c.child_id), photo_consent_choice: photoConsentChoiceNeeded(c.child_id) });
   },
 
   async signUpGuardian(
@@ -4115,6 +4190,8 @@ const adminApi3 = {
       code: string; email: string; password: string; guardian_name: string; relationship: string;
       /** 利用規約に同意したか（画面の「利用規約に同意します」）と、画面に出して同意を得た規約の版 */
       terms_agreed: boolean; terms_version: string;
+      /** 写真の利用同意の選択。園児の同意が初期値のままのときだけ必須（GitHub Issue #435） */
+      photo_consent_level?: PhotoConsentLevel;
     },
   ): Promise<SessionUser> {
     /*
@@ -4154,6 +4231,9 @@ const adminApi3 = {
     if (!GUARDIAN_RELATIONSHIPS.includes(input.relationship)) {
       return fail('続柄は 母・父・祖母・祖父・その他 から選んでください');
     }
+    // 写真の利用同意（園児の同意が初期値のままのときは必須。server/api_auth.go と同じ）
+    const consentError = photoConsentChoiceError(c.child_id, input.photo_consent_level);
+    if (consentError) return fail(consentError);
 
     const accountId = nextId();
     db.accounts.push({
@@ -4191,6 +4271,8 @@ const adminApi3 = {
     if (classRoom) db.chatMembers.push({ chat_room_id: classRoom.chat_room_id, account_id: accountId, joined_at: now(), left_at: null });
     const zenRoom = db.chatRooms.find((r) => r.room_type === '1');
     if (zenRoom) db.chatMembers.push({ chat_room_id: zenRoom.chat_room_id, account_id: accountId, joined_at: now(), left_at: null });
+    // 園児の写真の利用同意が初期値のままなら、選んだ段階へ上げる（GitHub Issue #435）
+    if (photoConsentOnJoin(c.child_id, guardianId, input.photo_consent_level)) logPhotoConsentOnJoin(accountId, c.child_id, input.photo_consent_level!);
 
     log(accountId, '7', '1', 'm_account', accountId, c.child_id, null, '保護者アカウントを自己登録');
     return ok(buildSessionUser(db.accounts.find((a) => a.account_id === accountId)!));
@@ -4597,7 +4679,9 @@ const handoutApi = {
   },
 
   /**
-   * 配布物を掲載する。管理者のみ
+   * 配布物を掲載する。職員（管理者・一般）が行える。保護者は掲載できない
+   * あて先は、管理者は園全体とどのクラスでも、一般は園全体と自分の担任クラスだけ（担任クラスの無い一般は園全体だけ）。
+   * Go サーバ（server/api_handout.go の handlePostHandout）と同じ規則（Issue #436。2026-12-04 持ち主の判断）
    * 掲載したことは、園全体向けなら園チャット、クラス向けならそのクラスグループへ知らせる
    */
   async postHandout(
@@ -4605,7 +4689,7 @@ const handoutApi = {
     input: { handout_type: string; title: string; target_month: string; class_id: number | null;
              file_name: string; file_type: string; file_size: number },
   ): Promise<Handout> {
-    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const title = input.title.trim();
     if (!(input.handout_type in HANDOUT_TYPE)) return fail('種類を選んでください');
     if (!title) return fail('題名を入力してください');
@@ -4616,9 +4700,12 @@ const handoutApi = {
     if (!allowed.includes(input.file_type)) return fail('掲載できるのは PDF・JPEG・PNG のファイルです');
     const maxMB = settingNumber('attachment.max_size_mb', 10);
     if (!(input.file_size > 0) || input.file_size > maxMB * 1024 * 1024) return fail(`ファイルは${maxMB}MB までです`);
-    if (input.class_id !== null
-      && !db.classes.some((c) => c.class_id === input.class_id && c.fiscal_year === db.FISCAL_YEAR)) {
-      return fail('対象のクラスが見つかりません');
+    if (input.class_id !== null) {
+      // 一般は自分の担任クラスにだけ掲載できる（存在の有無を推測させないよう、存在確認より先に判定する）
+      if (!canUseClass(user, input.class_id)) return fail('掲載できるのは、園全体と自分のクラスだけです');
+      if (!db.classes.some((c) => c.class_id === input.class_id && c.fiscal_year === db.FISCAL_YEAR)) {
+        return fail('対象のクラスが見つかりません');
+      }
     }
 
     const h: Handout = {
@@ -4646,11 +4733,15 @@ const handoutApi = {
     return ok(h);
   },
 
-  /** 配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。管理者のみ */
+  /**
+   * 配布物を取り下げる。論理削除とし、一覧から消す。掲載の知らせも取り消す。
+   * 取り下げられるのは、掲載した本人と管理者（Issue #436。2026-12-04 持ち主の判断。server/api_handout.go の handleWithdrawHandout）
+   */
   async withdrawHandout(user: SessionUser, handoutId: number): Promise<void> {
-    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const h = db.handouts.find((x) => x.handout_id === handoutId && !x.is_deleted);
     if (!h) return fail('配布物が見つかりません');
+    if (user.role !== '1' && h.posted_staff_id !== user.staff_id) return fail('取り下げられるのは、掲載した本人と管理者だけです');
     h.is_deleted = true;
     // 掲載の知らせも取り消す。知らせだけが残ると、開いても見つからない配布物へ案内し続けることになる
     const notices = db.chatMessages
@@ -5267,7 +5358,9 @@ function napSleepTarget(user: SessionUser, sessionId: number, childId: string): 
   const session = db.napSessions.find((s) => s.nap_session_id === sessionId);
   if (!session) return { error: MSG.napNotStarted };
   const enrolled = db.classChildren.some((cc) => cc.class_id === session.class_id && cc.child_id === childId);
-  if (!canUseClass(user, session.class_id) || !enrolled || !contactAccess(user, childId).write) return { error: MSG.contactForbidden };
+  // 担任は自クラスの園児だけ、フリーは全クラスの在籍中の園児（server/scope.go の canUseNapClass・canWriteNapSleep。Issue #437）
+  const access = contactAccess(user, childId);
+  if (!canUseNapClass(user, session.class_id) || !enrolled || !(access.write || (isFreeStaff(user) && access.read))) return { error: MSG.contactForbidden };
   if (session.ended_at) return { error: MSG.sessionEnded };
   return { session };
 }
@@ -5820,7 +5913,8 @@ function sessionAlive(u: SessionUser): boolean {
 
 /* ============ ログインの期限（GitHub Issue #210） ============
  *
- * 職員の画面は、最後の操作から ui.auto_logout_minutes を過ぎたら切れる（基本設計書「ログイン」(4-3)）。
+ * 職員の画面は、ui.auto_logout_minutes が 1 以上のときだけ、最後の操作からその分を過ぎたら切れる（基本設計書「ログイン」(4-3)）。
+ * 0・未設定（既定）は切れない（Issue #434。2026-12-04 持ち主の判断。server/session.go の idleLimit と同じ）。
  * 切れる時刻を画面へ返し（sessionStatus）、予告の「続ける」で延ばす（extendSession）。
  * サーバ側は server/session.go の idleDeadline・napExemption と server/api_session.go。同じ規則にしてある。
  *
@@ -5877,12 +5971,21 @@ function idleDeadlineOf(u: SessionUser, s: IdleSession): { deadlineMs: number; n
     }
     from = Math.max(from, jstMs(end));
   }
-  return { deadlineMs: from + settingNumber('ui.auto_logout_minutes', 30) * 60_000, napActive: false };
+  return { deadlineMs: from + idleLimitMinutes() * 60_000, napActive: false };
+}
+
+/**
+ * 自動ログアウトまでの無操作の時間（分）。0 以下は「しない」（既定。Issue #434。2026-12-04 持ち主の判断）。
+ * server/session.go の idleLimit と同じ
+ */
+function idleLimitMinutes(): number {
+  // 負の値も 0 と同じに「行わない」と扱う（server/session.go の idleLimit と同じ）
+  return Math.max(0, settingNumber('ui.auto_logout_minutes', 0));
 }
 
 /** 切れていれば切れた印を付ける。ちょうどの時刻まではまだ使える（server/session.go の sessionAccount と同じ） */
 function expireIfIdle(u: SessionUser, s: IdleSession): void {
-  if (s.ended) return;
+  if (s.ended || idleLimitMinutes() <= 0) return;
   const { deadlineMs, napActive } = idleDeadlineOf(u, s);
   if (!napActive && Date.now() > deadlineMs) s.ended = true;
 }
@@ -5895,10 +5998,16 @@ function touchIdleSession(u: SessionUser, name: string): void {
   if (!s.ended) s.lastActiveMs = Date.now();
 }
 
-/** いまの期限。保護者には自動ログアウトが無いので返さない（server/api_session.go の sessionStatusOf） */
+/** いまの期限。保護者には自動ログアウトが無いので返さない（server/api_session.go の sessionStatusOf）。職員も、設定が 0・未設定なら返さない */
 function idleSessionStatus(u: SessionUser): Promise<SessionStatus> {
   if (u.role === '3') return ok({ auto_logout: false, nap_exempt: false, expires_at: null, remaining_seconds: null });
+  // 自動ログアウトを行わない設定（既定。Issue #434）のときは、期限を返さない（server/api_session.go の sessionStatusOf）
+  // ただし午睡チェックの実施中かは返す。画面はログアウトを止めるかをこの値で決める（サーバと同じ）
   const s = idleSessionOf(u);
+  if (idleLimitMinutes() <= 0) {
+    const { napActive } = idleDeadlineOf(u, s);
+    return ok({ auto_logout: false, nap_exempt: napActive, expires_at: null, remaining_seconds: null });
+  }
   expireIfIdle(u, s);
   if (s.ended) return sessionEnded();
   const { deadlineMs, napActive } = idleDeadlineOf(u, s);
@@ -6726,7 +6835,7 @@ const contactFacilityApi = {
     if (!['1', '2', '3', '4'].includes(scope)) return fail(MSG.badRequest);
     return ok(db.phrases.filter((p) => p.phrase_scope === scope && !p.is_deleted)
       .sort((a, b) => a.display_order - b.display_order || a.phrase_id - b.phrase_id)
-      .map((p) => ({ phrase_id: p.phrase_id, phrase_scope: p.phrase_scope, body: p.body, display_order: p.display_order })));
+      .map(phraseOf));
   },
 };
 
@@ -7318,7 +7427,8 @@ function firstRelationship(guardianId: string): string {
 function addChildPreview(guardianId: string, c: InvitationCode): Promise<InvitationPreview> {
   const link = db.guardianChildren.find((g) => g.guardian_id === guardianId && g.child_id === c.child_id);
   if (alreadyAdded(link?.link_status)) return fail(MSG.childAlreadyAdded);
-  return ok({ ok: true as const, child_name: findChild(c.child_id)?.child_name ?? '', relationship: firstRelationship(guardianId) });
+  return ok({ ok: true as const, child_name: findChild(c.child_id)?.child_name ?? '', relationship: firstRelationship(guardianId),
+    photo_consent_level: childPhotoConsent(c.child_id), photo_consent_choice: photoConsentChoiceNeeded(c.child_id) });
 }
 
 /**
@@ -7373,7 +7483,7 @@ const guardianApi = {
    * 書き込み（コードを使用済みに・紐づけ（終了の行は有効へ戻す）・個人チャットといまのクラスのクラスグループへ今の時刻で参加）は
    * 1つの処理にし、途中で失敗したら書いたものを全部戻す。操作ログは 7・1、知らせは参加したルームへ chat
    */
-  async addChild(user: SessionUser, code: string, relationship: string): Promise<AddChildResult> {
+  async addChild(user: SessionUser, code: string, relationship: string, photoConsent?: PhotoConsentLevel): Promise<AddChildResult> {
     if (user.role !== '3' || !user.guardian_id) return fail(MSG.guardianOnly);
     const guardianId = user.guardian_id;
     const c = usableInvitationCode(code);
@@ -7382,10 +7492,14 @@ const guardianApi = {
     if (alreadyAdded(existing?.link_status)) return fail(MSG.childAlreadyAdded);
     const rel = typeof relationship === 'string' ? relationship.trim() : '';
     if (!rel || tooLong(rel, RELATIONSHIP_MAX)) return fail(MSG.relationshipRequired);
+    // 写真の利用同意（園児の同意が初期値のままのときは必須。server/api_guardian.go と同じ）
+    const consentError = photoConsentChoiceError(c.child_id, photoConsent);
+    if (consentError) return fail(consentError);
 
     const at = now();
     const undo: (() => void)[] = [];
     const joined: number[] = [];
+    let consentChanged = false;
     try {
       // 1. 招待コードを使用済みにする
       const codeBefore = { status: c.status, used_account_id: c.used_account_id, used_at: c.used_at };
@@ -7412,6 +7526,14 @@ const guardianApi = {
 
       // 3・4. 個人チャットと、いまのクラスのクラスグループ。参加中ならそのまま、抜けていたら今の時刻で参加し直す
       joined.push(...joinRoomsOfChildNow(user.account_id, c.child_id, at, { undo, beforeJoin: () => addChildStep('join') }));
+
+      // 5. 写真の利用同意（初期値のままなら、選んだ段階へ）
+      const child = findChild(c.child_id);
+      if (child) {
+        const consentBefore = { photo_consent_level: child.photo_consent_level, updated_at: child.updated_at };
+        undo.push(() => { Object.assign(child, consentBefore); });
+        consentChanged = photoConsentOnJoin(c.child_id, guardianId, photoConsent);
+      }
     } catch {
       undo.reverse().forEach((f) => f());
       return fail(MSG.addChildFailed);
@@ -7419,6 +7541,7 @@ const guardianApi = {
     // 【仮置き】変更後の値の文（web/仮置き値.md。server/api_guardian.go と同じ）
     log(user.account_id, '7', '1', 't_guardian_child', user.account_id, c.child_id, null,
       existing ? '招待コードでお子さまを追加（終了していた紐づけを有効へ戻した）' : '招待コードでお子さまを追加');
+    if (consentChanged) logPhotoConsentOnJoin(user.account_id, c.child_id, photoConsent!);
     // 参加したルームの参加者へ（server/events.go の notifyRoomMembers）。保護者が参加したことを知らせる文は送らない
     joined.forEach((roomId) => publishRoomMembers(roomId));
     return ok({ ok: true as const, child_id: c.child_id });
@@ -7528,15 +7651,22 @@ const classSettingsApi = {
     if (staffIds) {
       const affected = new Set<number>();
       const accountOf = (staffId: string) => db.staff.find((s) => s.staff_id === staffId)?.account_id;
+      // 担任を外されるクラス（移し元）。外すと内容が変わるので、版を進める（server/api_settings_classes.go と同じ）
+      const moved = new Set<number>();
       for (let i = db.classStaff.length - 1; i >= 0; i--) {
         const x = db.classStaff[i];
         const sameYearOther = x.class_id !== row.class_id && staffIds.includes(x.staff_id)
           && db.classes.some((c) => c.class_id === x.class_id && c.fiscal_year === year);
+        if (sameYearOther) moved.add(x.class_id);
         if (x.class_id === row.class_id || sameYearOther) {
           const acc = accountOf(x.staff_id);
           if (acc !== undefined) affected.add(acc);
           db.classStaff.splice(i, 1);
         }
+      }
+      for (const id of moved) {
+        const from = db.classes.find((c) => c.class_id === id);
+        if (from) from.updated_at = laterVersion(from.updated_at ?? CLASS_DEFAULT_VERSION);
       }
       for (const id of staffIds) {
         db.classStaff.push({ class_id: row.class_id, staff_id: id });
@@ -7553,6 +7683,142 @@ const classSettingsApi = {
   },
 };
 
+/* ============ 設定画面の「定型文・雛形」 ============
+ * 詳細設計書「設定画面（管理者）」(2-14 (3))・「定型文」(4-10 (4))・「日誌の雛形」(4-10 (5))、決めたこと D-43。
+ * サーバ側は server/api_settings_phrases.go。規則を変えるときは両方を直す（GitHub Issue #302）
+ */
+const PHRASE_MSG = {
+  required: '定型文を入力してください。',
+  tooLong: '定型文は100文字以内で入力してください。',
+  conflict: 'ほかの管理者が定型文を変えました。読み直してから変えてください。',
+  templateName: '雛形名を入力してください。',
+  templateNameLong: '雛形名は50文字以内で入力してください。',
+  templateBody: '本文を入力してください',
+  templateBodyLong: '本文は2,000文字以内で入力してください',
+  templateConflict: 'ほかの管理者が雛形を変えました。読み直してから変えてください。',
+} as const;
+
+const PHRASE_SCOPES = ['1', '2', '3', '4'] as const;
+
+/** 定型文を、画面へ返す形（版を添える）にする */
+function phraseOf(p: PhraseRecord): Phrase {
+  return { phrase_id: p.phrase_id, phrase_scope: p.phrase_scope, body: p.body, display_order: p.display_order, updated_at: p.updated_at };
+}
+
+function phrasesInScope(scope: Phrase['phrase_scope']): PhraseRecord[] {
+  return db.phrases.filter((p) => p.phrase_scope === scope && !p.is_deleted)
+    .sort((a, b) => a.display_order - b.display_order || a.phrase_id - b.phrase_id);
+}
+
+const phraseLogValue = (p: PhraseRecord) => fieldsJSON([['phrase_scope', p.phrase_scope], ['body', p.body], ['display_order', p.display_order]]);
+const templateLogValue = (t: DiaryTemplate) => fieldsJSON([['record_type', t.record_type], ['template_name', t.template_name], ['body', t.body]]);
+const versionConflict = (message: string) => Promise.reject(new MockApiError({ message, kind: 'version_conflict' }));
+
+const phraseSettingsApi = {
+  /** 定型文を足す（phrase_id なし）・直す（phrase_id と読んだ版）。POST /api/phrases */
+  async savePhrase(user: SessionUser, input: { phrase_id?: number; phrase_scope: Phrase['phrase_scope']; body: string; updated_at?: string }): Promise<Phrase> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (!(PHRASE_SCOPES as readonly string[]).includes(input.phrase_scope)) return fail(MSG.badRequest);
+    const body = (input.body ?? '').trim();
+    if (!body) return fail(PHRASE_MSG.required);
+    if (tooLong(body, 100)) return fail(PHRASE_MSG.tooLong);
+    const at = now();
+    if (input.phrase_id === undefined) {
+      const order = Math.max(0, ...db.phrases.filter((p) => p.phrase_scope === input.phrase_scope).map((p) => p.display_order)) + 1;
+      const row: PhraseRecord = {
+        phrase_id: Math.max(0, ...db.phrases.map((p) => p.phrase_id)) + 1, phrase_scope: input.phrase_scope, body,
+        display_order: order, is_deleted: false, updated_staff_id: user.staff_id ?? '', created_at: at, updated_at: at,
+      };
+      db.phrases.push(row);
+      log(user.account_id, '9', '1', 'm_phrase', row.phrase_id, null, null, phraseLogValue(row));
+      return ok(phraseOf(row));
+    }
+    const row = db.phrases.find((p) => p.phrase_id === input.phrase_id && !p.is_deleted);
+    if (!row || row.phrase_scope !== input.phrase_scope || row.updated_at !== input.updated_at) return versionConflict(PHRASE_MSG.conflict);
+    const before = phraseLogValue(row);
+    row.body = body;
+    row.updated_staff_id = user.staff_id ?? '';
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '2', 'm_phrase', row.phrase_id, null, before, phraseLogValue(row));
+    return ok(phraseOf(row));
+  },
+
+  /** その使う場所の並びを、送った ID の順にする。取り消していない ID を過不足なく送らないと 409。POST /api/phrases/order */
+  async orderPhrases(user: SessionUser, scope: Phrase['phrase_scope'], ids: number[]): Promise<Phrase[]> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (!(PHRASE_SCOPES as readonly string[]).includes(scope)) return fail(MSG.badRequest);
+    const current = phrasesInScope(scope);
+    const known = new Set(current.map((p) => p.phrase_id));
+    if (ids.length !== current.length || new Set(ids).size !== ids.length || ids.some((id) => !known.has(id))) {
+      return versionConflict(PHRASE_MSG.conflict);
+    }
+    const beforeIds = current.map((p) => p.phrase_id);
+    ids.forEach((id, i) => {
+      const row = current.find((p) => p.phrase_id === id)!;
+      row.display_order = i + 1;
+      row.updated_staff_id = user.staff_id ?? '';
+      row.updated_at = laterVersion(row.updated_at);
+    });
+    log(user.account_id, '9', '2', 'm_phrase', null, null,
+      fieldsJSON([['phrase_scope', scope], ['phrase_ids', beforeIds]]), fieldsJSON([['phrase_scope', scope], ['phrase_ids', ids]]));
+    return ok(phrasesInScope(scope).map(phraseOf));
+  },
+
+  /** 定型文を消す（論理削除）。DELETE /api/phrases/{id} */
+  async deletePhrase(user: SessionUser, phraseId: number): Promise<{ ok: true }> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    const row = db.phrases.find((p) => p.phrase_id === phraseId && !p.is_deleted);
+    if (!row) return versionConflict(PHRASE_MSG.conflict);
+    const before = phraseLogValue(row);
+    row.is_deleted = true;
+    row.updated_staff_id = user.staff_id ?? '';
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '4', 'm_phrase', row.phrase_id, null, before, null);
+    return ok({ ok: true });
+  },
+
+  /** 日誌の雛形を足す・直す。POST /api/diaries/templates */
+  async saveDiaryTemplate(user: SessionUser, input: { diary_template_id?: number; record_type: DiaryTemplate['record_type']; template_name: string; body: string; updated_at?: string }): Promise<DiaryTemplate> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (!(PHRASE_SCOPES as readonly string[]).includes(input.record_type)) return fail(MSG.badRequest);
+    const name = (input.template_name ?? '').trim();
+    if (!name) return fail(PHRASE_MSG.templateName);
+    if (tooLong(name, 50)) return fail(PHRASE_MSG.templateNameLong);
+    if (!(input.body ?? '').trim()) return fail(PHRASE_MSG.templateBody);
+    if (tooLong(input.body, 2000)) return fail(PHRASE_MSG.templateBodyLong);
+    if (input.diary_template_id === undefined) {
+      const row: DiaryTemplate = {
+        diary_template_id: Math.max(0, ...db.diaryTemplates.map((t) => t.diary_template_id)) + 1,
+        record_type: input.record_type, template_name: name, body: input.body, is_deleted: false, updated_at: now(),
+      };
+      db.diaryTemplates.push(row);
+      log(user.account_id, '9', '1', 'm_diary_template', row.diary_template_id, null, null, templateLogValue(row));
+      return ok({ ...row });
+    }
+    const row = db.diaryTemplates.find((t) => t.diary_template_id === input.diary_template_id && !t.is_deleted);
+    if (!row || row.updated_at !== input.updated_at) return versionConflict(PHRASE_MSG.templateConflict);
+    const before = templateLogValue(row);
+    row.record_type = input.record_type;
+    row.template_name = name;
+    row.body = input.body;
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '2', 'm_diary_template', row.diary_template_id, null, before, templateLogValue(row));
+    return ok({ ...row });
+  },
+
+  /** 日誌の雛形を消す（論理削除）。これまでの日誌は変わらない。DELETE /api/diaries/templates/{id} */
+  async deleteDiaryTemplate(user: SessionUser, templateId: number): Promise<{ ok: true }> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    const row = db.diaryTemplates.find((t) => t.diary_template_id === templateId && !t.is_deleted);
+    if (!row) return versionConflict(PHRASE_MSG.templateConflict);
+    const before = templateLogValue(row);
+    row.is_deleted = true;
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '4', 'm_diary_template', row.diary_template_id, null, before, null);
+    return ok({ ok: true });
+  },
+};
+
 export const api = guardProcedure({
   ...authApi, ...childApi, ...diaryApi, ...diaryApi2,
   ...chatApi, ...chatApi2, ...napApi, ...napApi2,
@@ -7565,6 +7831,7 @@ export const api = guardProcedure({
   ...aiApi,
   ...settingsApi,
   ...classSettingsApi,
+  ...phraseSettingsApi,
   ...guardianApi,
   ...growthApi,
 });

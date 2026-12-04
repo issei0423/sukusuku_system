@@ -177,6 +177,7 @@ func TestChildListWithdrawnIsAdminOnly(t *testing.T) {
 	}
 }
 
+// 午睡チェックの開始・記録だけは例外（#437）。そのほかは読めるだけ
 func TestFreeStaffReadsEveryClassButWritesNothing(t *testing.T) {
 	a, h := newTestApp(t)
 	// フリー（今年度の担任クラスが無い一般）。ひまわり組の担任（S005）の割り当てを外す
@@ -221,10 +222,14 @@ func TestFreeStaffReadsEveryClassButWritesNothing(t *testing.T) {
 
 	t.Run("書けない", func(t *testing.T) {
 		expectStatus(t, request(t, h, free, "POST", "/api/children", newChildBody), http.StatusForbidden)
-		expectStatus(t, request(t, h, free, "POST", "/api/nap/session", `{"class_id":1,"date":"`+today()+`"}`), http.StatusForbidden)
-		// 午睡の記録は、園児ごとの書き込みの判定（canSeeChild・contactAccess の Write）で止まる
+		// 午睡の開始・記録だけは、フリーも全クラスでできる（GitHub Issue #437、2026-12-04 持ち主の判断。api_nap_free_test.go）。
+		// 午睡以外の書き込みは、園児ごとの書き込みの判定（canSeeChild・contactAccess の Write）で止まる
 		if a.canSeeChild(a.sessionUserByAccount(t, accOtherTeacher), "C001") {
 			t.Error("canSeeChild はフリーに true を返さない（書き込みの判定に使うため）")
 		}
+	})
+
+	t.Run("午睡チェックの開始はできる", func(t *testing.T) {
+		expectStatus(t, request(t, h, free, "POST", "/api/nap/session", `{"class_id":1,"date":"`+today()+`"}`), http.StatusOK)
 	})
 }

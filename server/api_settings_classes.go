@@ -13,6 +13,8 @@ package main
  */
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -46,11 +48,12 @@ type classAdminOut struct {
 	ChildCount int             `json:"child_count"`
 }
 
-func (a *app) loadClassAdmin(classID int64) (classAdminOut, bool) {
+// loadClassAdmin は1クラスを読む。無いときは sql.ErrNoRows、読めなかったときはそのエラーを返す
+func (a *app) loadClassAdmin(classID int64) (classAdminOut, error) {
 	var c classAdminOut
 	if err := a.db.QueryRow(`SELECT class_id, fiscal_year, class_name, age_class, updated_at FROM m_class WHERE class_id = ?`, classID).
 		Scan(&c.ClassID, &c.FiscalYear, &c.ClassName, &c.AgeClass, &c.UpdatedAt); err != nil {
-		return c, false
+		return c, err
 	}
 	c.Staff = []classStaffOut{}
 	rows, err := a.db.Query(`SELECT s.staff_id, s.staff_name FROM t_class_staff cs JOIN m_staff s ON s.staff_id = cs.staff_id
@@ -65,9 +68,11 @@ func (a *app) loadClassAdmin(classID int64) (classAdminOut, bool) {
 		rows.Close()
 	}
 	// 在籍の人数：取り消していない・在籍中の園児
-	a.db.QueryRow(`SELECT COUNT(*) FROM t_class_child cc JOIN m_child ch ON ch.child_id = cc.child_id
-		WHERE cc.class_id = ? AND ch.is_deleted = 0 AND ch.enrollment_status = '1'`, classID).Scan(&c.ChildCount)
-	return c, true
+	if err := a.db.QueryRow(`SELECT COUNT(*) FROM t_class_child cc JOIN m_child ch ON ch.child_id = cc.child_id
+		WHERE cc.class_id = ? AND ch.is_deleted = 0 AND ch.enrollment_status = '1'`, classID).Scan(&c.ChildCount); err != nil {
+		return c, err
+	}
+	return c, nil
 }
 
 // handleAdminClasses は GET /api/classes?fiscal_year=YYYY&with_staff=1。管理者だけ
@@ -94,9 +99,12 @@ func (a *app) handleAdminClasses(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 	out := []classAdminOut{}
 	for _, id := range ids {
-		if c, ok := a.loadClassAdmin(id); ok {
-			out = append(out, c)
+		c, err := a.loadClassAdmin(id)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "クラスを取得できませんでした")
+			return
 		}
+		out = append(out, c)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -128,10 +136,14 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 	}
 	var before classAdminOut
 	if req.ClassID != nil {
-		found := false
-		before, found = a.loadClassAdmin(*req.ClassID)
-		if !found {
+		var err error
+		before, err = a.loadClassAdmin(*req.ClassID)
+		if errors.Is(err, sql.ErrNoRows) {
 			writeClassConflict(w)
+			return
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "クラスを保存できませんでした")
 			return
 		}
 		// 年度は変えない。直すのは、そのクラスの年度で行う
@@ -162,8 +174,11 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 		self = *req.ClassID
 	}
 	var dup int
-	a.db.QueryRow(`SELECT COUNT(*) FROM m_class WHERE fiscal_year = ? AND class_name = ? AND class_id <> ?`,
-		req.FiscalYear, name, self).Scan(&dup)
+	if err := a.db.QueryRow(`SELECT COUNT(*) FROM m_class WHERE fiscal_year = ? AND class_name = ? AND class_id <> ?`,
+		req.FiscalYear, name, self).Scan(&dup); err != nil {
+		writeErr(w, http.StatusInternalServerError, "クラスを保存できませんでした")
+		return
+	}
 	if dup > 0 {
 		writeErr(w, http.StatusBadRequest, msgClassNameDuplicated)
 		return
@@ -197,7 +212,7 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 		res, err := tx.Exec(`INSERT INTO m_class (fiscal_year, class_name, age_class, updated_at) VALUES (?, ?, ?, ?)`,
 			req.FiscalYear, name, *req.AgeClass, now())
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "クラスを保存できませんでした")
+			writeClassSaveErr(w, err)
 			return
 		}
 		classID, _ = res.LastInsertId()
@@ -205,7 +220,7 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 		res, err := tx.Exec(`UPDATE m_class SET class_name = ?, age_class = ?, updated_at = ? WHERE class_id = ? AND updated_at = ?`,
 			name, *req.AgeClass, nextVersion(before.UpdatedAt), classID, before.UpdatedAt)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "クラスを保存できませんでした")
+			writeClassSaveErr(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
@@ -226,8 +241,23 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "担任を割り当てられませんでした")
 			return
 		}
+		// 担任を外されるクラス（移し元）。外すと内容が変わるので、版を進める
+		moved := map[int64]bool{}
 		for _, id := range *req.StaffIDs {
 			// 1人1クラス（【要決定】が決まるまで）：同じ年度のほかのクラスの担任から外して移す
+			from, err := tx.Query(`SELECT cs.class_id FROM t_class_staff cs JOIN m_class c ON c.class_id = cs.class_id
+				WHERE cs.staff_id = ? AND c.fiscal_year = ? AND c.class_id <> ?`, id, req.FiscalYear, classID)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, "担任を割り当てられませんでした")
+				return
+			}
+			for from.Next() {
+				var fromID int64
+				if from.Scan(&fromID) == nil {
+					moved[fromID] = true
+				}
+			}
+			from.Close()
 			if _, err := tx.Exec(`DELETE FROM t_class_staff WHERE staff_id = ?
 				AND class_id IN (SELECT class_id FROM m_class WHERE fiscal_year = ? AND class_id <> ?)`,
 				id, req.FiscalYear, classID); err != nil {
@@ -239,6 +269,17 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			affected[staffAccounts[id]] = true
+		}
+		for fromID := range moved {
+			var v string
+			if err := tx.QueryRow(`SELECT updated_at FROM m_class WHERE class_id = ?`, fromID).Scan(&v); err != nil {
+				writeErr(w, http.StatusInternalServerError, "担任を割り当てられませんでした")
+				return
+			}
+			if _, err := tx.Exec(`UPDATE m_class SET updated_at = ? WHERE class_id = ?`, nextVersion(v), fromID); err != nil {
+				writeErr(w, http.StatusInternalServerError, "担任を割り当てられませんでした")
+				return
+			}
 		}
 		// 個人チャットとクラスグループの職員の参加を合わせ直す（基本設計書「職員の情報の変更」(4-3)）。
 		// 参加の判定は今年度の割り当てで行うため、来年度の割り当てでは変わらない
@@ -253,13 +294,27 @@ func (a *app) handleSaveClass(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "クラスを保存できませんでした")
 		return
 	}
-	after, _ := a.loadClassAdmin(classID)
+	after, err := a.loadClassAdmin(classID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "クラスを読み込めませんでした")
+		return
+	}
 	if req.ClassID == nil {
 		a.log(u.AccountID, fnSetting, opCreate, "m_class", i64(classID), nil, nil, s(classLogValue(after)))
 	} else {
 		a.log(u.AccountID, fnSetting, opUpdate, "m_class", i64(classID), nil, s(classLogValue(before)), s(classLogValue(after)))
 	}
 	writeJSON(w, http.StatusOK, after)
+}
+
+// writeClassSaveErr は、クラスの作る・直すの書き込みが失敗したときの応答。
+// 年度と名前の一意の制約（UNIQUE (fiscal_year, class_name)）に当たったときは、重複の検査と同じ文言・同じ状態コードにそろえる
+func writeClassSaveErr(w http.ResponseWriter, err error) {
+	if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		writeErr(w, http.StatusBadRequest, msgClassNameDuplicated)
+		return
+	}
+	writeErr(w, http.StatusInternalServerError, "クラスを保存できませんでした")
 }
 
 // writeClassConflict は、ほかの管理者が先に変えていたときの 409（詳細設計書「クラス」(4-10 (6))）

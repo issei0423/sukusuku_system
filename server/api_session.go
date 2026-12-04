@@ -18,7 +18,8 @@ import (
  *   - GET  /api/session        … いまの期限を返す。尋ねるだけでは延ばさない（session.go の countsAsOperation）
  *   - POST /api/session/extend … 「続ける」。操作の1つとして期限を延ばし（requireLogin）、延びた期限を返す
  *
- * 保護者には自動ログアウトが無い（同 4-3）ので、期限を返さない。画面も保護者には予告を置かない。
+ * 保護者には自動ログアウトが無い（同 4-3）ので、期限を返さない。職員も、自動ログアウトの設定が 0・未設定（既定。
+ * Issue #434。2026-12-04 持ち主の判断）のあいだは期限を返さない（auto_logout は偽）。画面も保護者には予告を置かない。
  * 手続き（一時パスワード・規約の再同意）の途中は、ほかの機能と同じく 403 にする（requireUser）。予告は職員の共通レイアウトに
  * だけ置き、手続きの画面には置かない。
  * モック（web/src/api/mock.ts の sessionStatus・extendSession）も同じ規則を持つ。
@@ -28,7 +29,8 @@ import (
 type SessionStatus struct {
 	// 無操作で切るか。職員の画面だけ真
 	AutoLogout bool `json:"auto_logout"`
-	// その職員が開始した午睡チェックが実施中で、いまは切らない。期限は決まっていない
+	// その職員が開始した午睡チェックが実施中で、いまは切らない（自動ログアウトを行わない設定でも、実施中は真。
+	// 画面はログアウトを止めるかをこの値で決める）。期限は決まっていない
 	NapExempt bool `json:"nap_exempt"`
 	// このまま操作が無ければ切れる時刻（JST、'YYYY-MM-DDTHH:MM:SS'）。決まっていないときは null
 	ExpiresAt *string `json:"expires_at"`
@@ -59,6 +61,15 @@ func (a *app) sessionStatusOf(r *http.Request) SessionStatus {
 		return SessionStatus{}
 	}
 	at := a.sessions.now()
+	// 自動ログアウトを行わない設定（既定。Issue #434）のときは、期限を返さず、画面も予告を出さない。
+	// ただし、午睡チェックの実施中かは返す。画面は、ログアウトを止めるかをこの値で決める（StaffLayout の napRunning）。
+	// 止めるのは自動ログアウトとは別の規則（基本設計書「ログアウト」(4-3)）で、設定に関わらず働く
+	if a.idleLimit() <= 0 {
+		if active, _ := a.napExemption(sess.accountID, sess.lastActiveAt, at); active {
+			return SessionStatus{NapExempt: true}
+		}
+		return SessionStatus{}
+	}
 	deadline, napActive := a.idleDeadline(sess, at)
 	if napActive {
 		return SessionStatus{AutoLogout: true, NapExempt: true}

@@ -138,4 +138,32 @@ func TestClassSettings(t *testing.T) {
 			t.Fatalf("文言が違います: %s", body)
 		}
 	})
+
+	t.Run("担任をほかのクラスから移すと、移し元のクラスの版も進む（移していないクラスは変わらない）", func(t *testing.T) {
+		list := classesOfYear(t, h, admin, fiscalYear)
+		dest := classNamed(list, "受入 直した組")
+		from := classNamed(list, "さくら組")
+		other := classNamed(list, "ひまわり組")
+		// 村田（S004）はさくら組の担任
+		call(t, h, admin, "POST", "/api/classes", fmt.Sprintf(
+			`{"class_id":%d,"class_name":%q,"age_class":%d,"staff_ids":["S004"],"updated_at":%q}`,
+			dest.ClassID, dest.ClassName, dest.AgeClass, dest.UpdatedAt))
+		after := classesOfYear(t, h, admin, fiscalYear)
+		fromAfter := classNamed(after, "さくら組")
+		for _, s := range fromAfter.Staff {
+			if s.StaffID == "S004" {
+				t.Fatal("さくら組の担任から外れていません")
+			}
+		}
+		if fromAfter.UpdatedAt <= from.UpdatedAt {
+			t.Fatalf("移し元の版が進んでいません: %s -> %s", from.UpdatedAt, fromAfter.UpdatedAt)
+		}
+		if classNamed(after, "ひまわり組").UpdatedAt != other.UpdatedAt {
+			t.Fatal("移していないクラスの版が変わっています")
+		}
+		// 移し元を読んだままの古い版では、直せない
+		expectStatus(t, request(t, h, admin, "POST", "/api/classes", fmt.Sprintf(
+			`{"class_id":%d,"class_name":%q,"age_class":%d,"updated_at":%q}`,
+			from.ClassID, from.ClassName, from.AgeClass, from.UpdatedAt)), http.StatusConflict)
+	})
 }

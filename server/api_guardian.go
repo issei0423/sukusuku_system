@@ -73,6 +73,10 @@ type addChildPreview struct {
 	ChildName string `json:"child_name"`
 	// 【仮置き】ダイアログの続柄の初期値（firstRelationship。web/仮置き値.md）
 	Relationship string `json:"relationship"`
+	// その園児のいまの写真の利用同意（1:園内記録 2:自児保護者 3:他保護者）と、この登録で選んでもらうか
+	// （photoConsentChoiceNeeded。偽なら示すだけ。GitHub Issue #435）
+	PhotoConsentLevel  string `json:"photo_consent_level"`
+	PhotoConsentChoice bool   `json:"photo_consent_choice"`
 }
 
 /*
@@ -96,7 +100,80 @@ func (a *app) writeAddChildPreview(w http.ResponseWriter, u *SessionUser, code u
 		writeErr(w, http.StatusInternalServerError, "招待コードの確認に失敗しました")
 		return
 	}
-	writeJSON(w, http.StatusOK, addChildPreview{OK: true, ChildName: name, Relationship: a.firstRelationship(*u.GuardianID)})
+	writeJSON(w, http.StatusOK, addChildPreview{OK: true, ChildName: name, Relationship: a.firstRelationship(*u.GuardianID),
+		PhotoConsentLevel: a.childPhotoConsent(code.ChildID), PhotoConsentChoice: a.photoConsentChoiceNeeded(code.ChildID)})
+}
+
+/*
+写真の利用同意を、登録のときに聞く（GitHub Issue #435。2026-12-04 持ち主の判断。
+2人以上が写った写真の確かめ（api_contact_photo.go）は残るので、登録で同意しなかった家庭の子だけが止まる）。
+
+  - 保護者が招待コードで登録するとき（新規登録 handleSignUpGuardian・お子さまの追加 handleAddChild）、選んだ段階を園児の同意にする
+  - 選択で同意を決めるのは、その園児に紐づいている保護者（有効・猶予中）がまだ1人もいないときで、園児の同意が初期値
+    （「1」園内記録のみ）のままのときだけ（photoConsentChoiceNeeded）。2人目以降の保護者の登録で、1人目が決めた同意を
+    動かさないため。そのほかは、送られた値を見ず、変えない（管理者はいつでも園児の画面で変えられる）。
+    確認の応答（photo_consent_choice）で、画面に選ばせるか、いまの段階を示すだけかを伝える
+  - 選ぶときは必須（「1」「2」「3」のどれか。400「写真の利用同意を選んでください。」）。既定で同意を入れない
+*/
+
+// photoConsentInitial は、新しく登録した園児の写真の利用同意（いちばん狭い段。基本設計書「園児（m_child）」(5-3)）
+const photoConsentInitial = "1"
+
+// childPhotoConsent は、園児のいまの写真の利用同意を返す。読めなければ初期値
+func (a *app) childPhotoConsent(childID string) string {
+	level := photoConsentInitial
+	a.db.QueryRow(`SELECT photo_consent_level FROM m_child WHERE child_id = ?`, childID).Scan(&level)
+	return level
+}
+
+// photoConsentChoiceNeeded は、登録で写真の利用同意を選んでもらうか。園児に紐づいている保護者がまだ1人もおらず、
+// 同意が初期値のままのとき
+func (a *app) photoConsentChoiceNeeded(childID string) bool {
+	var n int
+	a.db.QueryRow(`SELECT COUNT(*) FROM t_guardian_child WHERE child_id = ? AND link_status IN ('1', '3')`, childID).Scan(&n)
+	return n == 0 && a.childPhotoConsent(childID) == photoConsentInitial
+}
+
+// photoConsentChoiceError は、登録の選択が足りないときの文言を返す。選ぶ必要が無い（すでに保護者がいる・決まっている）か、正しく選んでいれば空
+func (a *app) photoConsentChoiceError(childID, chosen string) string {
+	if !a.photoConsentChoiceNeeded(childID) {
+		return ""
+	}
+	if _, ok := photoConsentLabels[chosen]; !ok {
+		return msgPhotoConsentRequired
+	}
+	return ""
+}
+
+/*
+photoConsentOnJoin は、取引の中で、園児の写真の利用同意を選んだ段階へ上げる。上げたときだけ true を返す（操作ログを残す印）。
+更新は「いまも初期値のままで、guardianID 以外に紐づいている保護者（有効・猶予中）がいなければ」の条件付き。
+検査のあとで、ほかの人が決めていたら・先に別の保護者がつながっていたら変えない（紐づけを書いたあとで呼ぶ）。
+選んだ段階が初期値と同じなら、何も変わらないので書かない
+*/
+func photoConsentOnJoin(q dbtx, childID, guardianID, chosen string) (bool, error) {
+	if chosen == photoConsentInitial {
+		return false, nil
+	}
+	if _, ok := photoConsentLabels[chosen]; !ok {
+		return false, nil
+	}
+	res, err := q.Exec(`UPDATE m_child SET photo_consent_level = ?, updated_at = ?
+		WHERE child_id = ? AND photo_consent_level = ?
+		  AND NOT EXISTS (SELECT 1 FROM t_guardian_child WHERE child_id = ? AND guardian_id <> ? AND link_status IN ('1', '3'))`,
+		chosen, now(), childID, photoConsentInitial, childID, guardianID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// logPhotoConsentOnJoin は、登録で写真の利用同意が変わったときの操作ログ（園児の編集と同じ項目名・変更のあった項目だけ）
+func (a *app) logPhotoConsentOnJoin(accountID int64, childID, chosen string) {
+	a.log(accountID, fnChild, opUpdate, "m_child", nil, s(childID),
+		s(fieldsJSON([]field{{"写真の利用同意", photoConsentLabels[photoConsentInitial]}})),
+		s(fieldsJSON([]field{{"写真の利用同意", photoConsentLabels[chosen]}})))
 }
 
 /*
@@ -121,6 +198,8 @@ func (a *app) handleAddChild(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Code         string `json:"code"`
 		Relationship string `json:"relationship"`
+		// 写真の利用同意の選択（GitHub Issue #435）。その園児に保護者がまだ1人もおらず同意が初期値のままのときだけ必須で、それ以外は見ない
+		PhotoConsentLevel string `json:"photo_consent_level"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -144,8 +223,12 @@ func (a *app) handleAddChild(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msgRelationshipRequired)
 		return
 	}
+	if msg := a.photoConsentChoiceError(code.ChildID, in.PhotoConsentLevel); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
 
-	res, fail := a.addChildTx(u, code, relationship)
+	res, fail := a.addChildTx(u, code, relationship, in.PhotoConsentLevel)
 	if fail != nil {
 		writeErr(w, fail.status, fail.message)
 		return
@@ -156,6 +239,9 @@ func (a *app) handleAddChild(w http.ResponseWriter, r *http.Request) {
 		after = "招待コードでお子さまを追加（終了していた紐づけを有効へ戻した）"
 	}
 	a.log(u.AccountID, fnAccount, opCreate, "t_guardian_child", i64(u.AccountID), s(code.ChildID), nil, s(after))
+	if res.consentChanged {
+		a.logPhotoConsentOnJoin(u.AccountID, code.ChildID, in.PhotoConsentLevel)
+	}
 	for _, roomID := range res.rooms {
 		a.notifyRoomMembers(roomID)
 	}
@@ -168,6 +254,8 @@ type addChildResult struct {
 	rooms []int64
 	// 終了（2）の行を有効へ戻したか
 	restored bool
+	// 写真の利用同意を、選んだ段階へ上げたか（操作ログを残す）
+	consentChanged bool
 }
 
 // addChildFailure は、お子さまの追加を断るときの応答
@@ -188,12 +276,13 @@ addChildTx は、お子さまの追加の書き込みを1つの処理で行う�
     （api_admin.go の rejoinRoomsOfChild。もとの参加の時刻を保つ）と違い、今の時刻で新しく参加する（決めたこと D-48）
  4. いまのクラス（今年度）のクラスグループへ、まだ参加していなければ参加する。園全体は新規登録で参加済み
     （3・4 は joinRoomsOfChildNow。管理者の「結び直す」も同じものを使う）
+ 5. 園児に保護者がまだおらず、写真の利用同意が初期値のままなら、選んだ段階へ上げる（photoConsentOnJoin。GitHub Issue #435）
 
 【仮置き】個人チャット・クラスグループのルームが無いときは、参加を飛ばして失敗にしない（新規登録の handleSignUpGuardian と同じ。
 web/仮置き値.md）。設計では個人チャットは園児の登録の時点で作ってある（詳細設計書「園児の登録と個人チャット」(4-9)。PR #198）。
 連絡順の「いまの最大」は、ほかの保護者の有効・猶予中の紐づけから数える（終了した紐づけは数えない。web/仮置き値.md）
 */
-func (a *app) addChildTx(u *SessionUser, code usableCode, relationship string) (addChildResult, *addChildFailure) {
+func (a *app) addChildTx(u *SessionUser, code usableCode, relationship, photoConsent string) (addChildResult, *addChildFailure) {
 	var out addChildResult
 	failed := &addChildFailure{status: http.StatusInternalServerError, message: msgAddChildFailed}
 	guardianID := *u.GuardianID
@@ -248,6 +337,11 @@ func (a *app) addChildTx(u *SessionUser, code usableCode, relationship string) (
 
 	// 3・4. 個人チャットと、いまのクラスのクラスグループ。参加中ならそのまま、抜けていたら今の時刻で参加し直す
 	if out.rooms, err = joinRoomsOfChildNow(tx, u.AccountID, code.ChildID, at); err != nil {
+		return out, failed
+	}
+
+	// 5. 写真の利用同意
+	if out.consentChanged, err = photoConsentOnJoin(tx, code.ChildID, guardianID, photoConsent); err != nil {
 		return out, failed
 	}
 

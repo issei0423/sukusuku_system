@@ -75,4 +75,28 @@ describe('設定画面：クラス', () => {
     await waitFor(() => expect(within(r).getByRole('rowheader', { name: 'もも組' }).closest('tr')!.textContent).toContain('久保田 和也'));
     expect(within(r).getByRole('rowheader', { name: 'ひまわり組' }).closest('tr')!.textContent).not.toContain('久保田 和也');
   });
+
+  it('停止した職員が担任のクラスでも、その職員は担任から外れる旨が出て、保存できる', async () => {
+    // 職員の停止は担任の割り当てを消さない。停止した職員は一覧に出ず、チェックを外せない
+    const account = db.accounts.find((a) => a.account_id === 4)!;
+    const staffName = db.staff.find((s) => s.account_id === 4)!.staff_name;
+    const was = account.status;
+    account.status = '2';
+    try {
+      open();
+      const r = await region();
+      await waitFor(() => expect(within(r).getByRole('rowheader', { name: 'さくら組' })).toBeTruthy());
+      expect(within(r).getByRole('rowheader', { name: 'さくら組' }).closest('tr')!.textContent).toContain(staffName);
+      fireEvent.click(within(r).getByRole('button', { name: 'さくら組の担任を割り当てる' }));
+      const dialog = await screen.findByRole('dialog', { name: '担任を割り当てる（さくら組）' });
+      expect(await within(dialog).findByText(CLASS_TEXT.stoppedDropped(staffName))).toBeTruthy();
+      expect(within(dialog).queryByRole('checkbox', { name: staffName })).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '担任を割り当てる（さくら組）' })).toBeNull());
+      await waitFor(() => expect(within(r).getByRole('rowheader', { name: 'さくら組' }).closest('tr')!.textContent).not.toContain(staffName));
+      expect(within(r).queryByRole('alert')).toBeNull();
+    } finally {
+      account.status = was;
+    }
+  });
 });

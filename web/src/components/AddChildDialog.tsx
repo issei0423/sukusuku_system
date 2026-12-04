@@ -6,6 +6,8 @@
  * ① 招待コードを入れて「コードを確認する」（POST /api/invitation/verify。ログインしている保護者には園児名が返る）
  * ② 「〇〇さんを追加します。」と続柄（初期値は最初に登録したときの続柄。「その他」は文字で20文字まで）、「やめる」「追加する」
  * ③ 「追加する」で POST /api/guardian/children。成功したら「〇〇さんを追加しました。」を出して閉じる（保護者ホームの読み直しは呼び出し側）
+ * 園児に保護者がまだおらず写真の利用同意が初期値のままなら、続柄のあとに選んでもらう（必須）。そうでなければ示すだけ
+ * （新規登録と同じ扱い。GitHub Issue #435。2026-12-04 持ち主の判断）
  * 誤り（コードが無効・使用済み・期限切れ・すでに追加した園児）は、ダイアログの中に出す。検査の担保はサーバ（server/api_guardian.go）
  */
 import { useState } from 'react';
@@ -15,6 +17,9 @@ import { ADD_CHILD_TEXT, MSG } from '../messages';
 import { notify } from './feedback';
 import { Field, Modal } from './ui';
 import { CloseIcon, AddChildIcon, ConfirmIcon } from './icons';
+import PhotoConsentChoice from './PhotoConsentChoice';
+import { needsPhotoConsentChoice } from './photoConsent';
+import type { PhotoConsentLevel } from '../api/types';
 
 /** 続柄の上限の文字数（詳細設計書「お子さまの追加」(4-15 (1))。server/api_guardian.go の relationshipMax） */
 const RELATIONSHIP_MAX = 20;
@@ -41,6 +46,10 @@ export default function AddChildDialog({ user, onAdded, onClose }: {
   const [childName, setChildName] = useState<string | null>(null);
   const [choice, setChoice] = useState('');
   const [other, setOther] = useState('');
+  // 確かめた園児のいまの写真の利用同意。初期値のままなら選んでもらう（photoConsent）
+  const [consentCurrent, setConsentCurrent] = useState<PhotoConsentLevel | undefined>(undefined);
+  const [consentChoice, setConsentChoice] = useState<boolean | undefined>(undefined);
+  const [photoConsent, setPhotoConsent] = useState<PhotoConsentLevel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -54,6 +63,9 @@ export default function AddChildDialog({ user, onAdded, onClose }: {
       const initial = splitRelationship(r.relationship ?? '');
       setChoice(initial.choice);
       setOther(initial.other);
+      setConsentCurrent(r.photo_consent_level);
+      setConsentChoice(r.photo_consent_choice);
+      setPhotoConsent(null);
       setChildName(r.child_name ?? '');
     } catch (err) {
       setChildName(null);
@@ -70,10 +82,11 @@ export default function AddChildDialog({ user, onAdded, onClose }: {
     if (busy || childName === null) return;
     // 送る前に画面でも確かめる。検査の担保はサーバ側が行う
     if (!relationship || [...relationship].length > RELATIONSHIP_MAX) { setError(MSG.relationshipRequired); return; }
+    if (needsPhotoConsentChoice(consentChoice) && !photoConsent) { setError(MSG.photoConsentRequired); return; }
     setBusy(true);
     setError(null);
     try {
-      const r = await api.addChild(user, code, relationship);
+      const r = await api.addChild(user, code, relationship, needsPhotoConsentChoice(consentChoice) ? photoConsent ?? undefined : undefined);
       notify(ADD_CHILD_TEXT.added(childName));
       onAdded(r.child_id);
     } catch (err) {
@@ -120,6 +133,8 @@ export default function AddChildDialog({ user, onAdded, onClose }: {
               <div className="muted" aria-live="polite">{ADD_CHILD_TEXT.otherHint} 残り {RELATIONSHIP_MAX - [...other].length} 文字</div>
             </>
           )}
+          <PhotoConsentChoice name="add-child-photo-consent" current={consentCurrent} choice={consentChoice} value={photoConsent}
+            onChange={(v) => { setPhotoConsent(v); setError(null); }} />
         </div>
       )}
 

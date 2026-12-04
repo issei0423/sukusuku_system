@@ -132,3 +132,15 @@ describe('発達チェック入力画面（GitHub Issue #164）', () => {
     expect(screen.getByText('下書き保存')).toBeTruthy();
   });
 });
+
+describe('発達チェック入力画面：所見の残りの文字数（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310）', () => {
+  it('所見の下に「残り n 文字」を出し、1,000文字で止める', async () => {
+    open('/staff/growth/dev/C008', teacher);
+    await settled();
+    const note = await screen.findByPlaceholderText('気づいたことを記録してください（判定ではありません）') as HTMLTextAreaElement;
+    expect(screen.getByText('残り 1000 文字')).toBeTruthy();
+    fireEvent.change(note, { target: { value: 'あ'.repeat(1001) } });
+    expect([...note.value].length).toBe(1000);
+    expect(screen.getByText('残り 0 文字')).toBeTruthy();
+  });
+});

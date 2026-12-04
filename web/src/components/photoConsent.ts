@@ -23,3 +23,9 @@ export function consentFailures(candidates: PickerChild[], subjects: string[]): 
   return subjects.map((id) => candidates.find((c) => c.child_id === id))
     .filter((c): c is PickerChild => !!c && consentMark(c.photo_consent_level, subjects.length) !== null);
 }
+
+/**
+ * 登録・お子さまの追加のときに、写真の利用同意を選んでもらう必要があるか（GitHub Issue #435）。
+ * 招待コードの確認の応答の photo_consent_choice（園児に保護者がまだ1人もおらず、同意が初期値のとき真）による。欄は PhotoConsentChoice.tsx
+ */
+export const needsPhotoConsentChoice = (choice: boolean | undefined) => choice === true;

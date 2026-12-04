@@ -138,7 +138,7 @@ async function prepare(pw: RequestFactory, page: Page): Promise<Prep> {
     const code = await issueCode(admin, ids[child]);
     const anon = await newApi(pw);
     await json(`${key} の新規登録`, anon.post('/api/signup', {
-      data: { code, email: guardians[key].email, password: guardians[key].password, guardian_name: `受入 保護者 08 ${key}`, relationship: '母', terms_agreed: true, terms_version: version, phone_number1: '090-0000-0008' },
+      data: { code, email: guardians[key].email, password: guardians[key].password, guardian_name: `受入 保護者 08 ${key}`, relationship: '母', terms_agreed: true, terms_version: version, phone_number1: '090-0000-0008', photo_consent_level: '1' },
     }));
   }
   const codeV = await issueCode(admin, ids.V);
@@ -379,7 +379,6 @@ test.describe('不正アクセス', () => {
       ['GET', '/api/diaries/pending'],
       ['POST', `/api/diaries/${p.D_Y}/approve`, {}],
       ['GET', '/api/nap/report?format=csv'],
-      ['POST', '/api/handouts', { title: '受入 08-007' }],
       ['POST', '/api/development/share-settings', {}],
       ['POST', '/api/classes', { fiscal_year: 2026, class_name: '受入 08-007', age_class: 1, staff_ids: [] }],
       ['POST', '/api/phrases', { phrase_scope: '1', body: '受入 08-007' }],

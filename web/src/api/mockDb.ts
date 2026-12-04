@@ -278,13 +278,13 @@ export const termsDocs: Terms[] = [
  * （詳細設計書「変える表」(5-3)・「デモデータ」(5-5)）
  */
 export const diaryTemplates: DiaryTemplate[] = [
-  { diary_template_id: 1, record_type: '1', template_name: '個人日誌（標準）', is_deleted: false,
+  { diary_template_id: 1, record_type: '1', template_name: '個人日誌（標準）', is_deleted: false, updated_at: '2026-04-01T09:00:00',
     body: '【今日の様子】\n\n【食事】\n\n【排泄】\n\n【午睡】\n\n【気づいたこと】\n' },
-  { diary_template_id: 2, record_type: '2', template_name: 'クラス日誌（標準）', is_deleted: false,
+  { diary_template_id: 2, record_type: '2', template_name: 'クラス日誌（標準）', is_deleted: false, updated_at: '2026-04-01T09:00:00',
     body: '【ねらい】\n\n【活動内容】\n\n【子どもの姿】\n\n【明日への配慮】\n' },
-  { diary_template_id: 3, record_type: '3', template_name: '週案', is_deleted: false,
+  { diary_template_id: 3, record_type: '3', template_name: '週案', is_deleted: false, updated_at: '2026-04-01T09:00:00',
     body: '【今週のねらい】\n\n【環境構成】\n\n【予想される子どもの活動】\n\n【援助と配慮】\n' },
-  { diary_template_id: 4, record_type: '4', template_name: 'ヒヤリハット', is_deleted: false,
+  { diary_template_id: 4, record_type: '4', template_name: 'ヒヤリハット', is_deleted: false, updated_at: '2026-04-01T09:00:00',
     body: '【発生日時】\n\n【発生場所】\n\n【状況】\n\n【とった対応】\n\n【今後の対策】\n' },
 ];
 
@@ -879,7 +879,7 @@ export const settings: Setting[] = [
   setting('auth.remember_days', '30', 'ログイン情報の記憶の保存期間（日）'),
   setting('auth.temp_password_hours', '48', '一時パスワードの有効期限（時間）'),
   // 画面
-  setting('ui.auto_logout_minutes', '30', '自動ログアウトまでの無操作時間（分）'),
+  setting('ui.auto_logout_minutes', '0', '自動ログアウトまでの無操作時間（分。0 は行わない）'),
   setting('ui.diary_lock_minutes', '15', '編集ロックの無操作時間（分）'),
   // 参照範囲
   setting('scope.handover_grace_days', '14', '引き継ぎ猶予期間（日）'),

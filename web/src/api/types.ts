@@ -328,6 +328,8 @@ export interface DiaryTemplate {
   template_name: string;
   body: string;
   is_deleted: boolean;
+  /** 版。設定画面で直すときに送り返す（詳細設計書「日誌の雛形」(4-10 (5))） */
+  updated_at: string;
 }
 
 /** 添付（t_diary_attachment）。1〜3枚（5-4） */

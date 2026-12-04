@@ -1502,7 +1502,10 @@ test.describe('保護者へ出す項目の設定', () => {
     await page.waitForTimeout(3_000);
     await expect(gToday(g)).not.toContainText('うんち');
     await openChild(page);
-    await expect(sToday(page).getByRole('listitem').filter({ hasText: 'おしっこ' })).toContainText('保護者には出していません');
+    // デモデータの「おしっこ」の行も並ぶため、どの行にも印が付いていることを確かめる（行が1つに決まる前提にしない）
+    const pee = sToday(page).getByRole('listitem').filter({ hasText: 'おしっこ' });
+    await expect(pee.first()).toBeVisible();
+    await expect(pee.filter({ hasNotText: '保護者には出していません' })).toHaveCount(0);
     await evidence(page, '02-046');
   });
 

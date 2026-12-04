@@ -293,10 +293,19 @@ export async function loginError(page: Page, entrance: 'staff' | 'guardian', ema
   return (await alert.textContent())?.trim() ?? '';
 }
 
-/** 職員のヘッダの「ログアウト」 */
+/**
+ * 職員のヘッダの「ログアウト」。
+ * 書きかけの入力（パスワード変更の入力など）があるときは、ログアウトの前に「保存していない入力があります」の確認が出る
+ * （基本設計書「ログアウト」(4-3)）ので、出たら「破棄してログアウトする」を押す
+ */
 export async function logoutStaff(page: Page): Promise<void> {
   await page.getByRole('banner').getByRole('button', { name: 'ログアウト', exact: true }).click();
-  await expect(page.getByLabel('ログインID', { exact: true })).toBeVisible();
+  const loginId = page.getByLabel('ログインID', { exact: true });
+  const confirm = page.getByRole('dialog', { name: '保存していない入力があります' });
+  // 確認は、午睡チェックの実施中かを尋ねたあとに出る。ログイン画面か確認のどちらかが出るまで待つ
+  await expect(loginId.or(confirm)).toBeVisible();
+  if (await confirm.isVisible()) await confirm.getByRole('button', { name: '破棄してログアウトする' }).click();
+  await expect(loginId).toBeVisible();
 }
 
 /** 保護者のメニューの「ログアウト」 */
@@ -329,6 +338,9 @@ export async function signupScreen(page: Page, spec: GuardianSpec): Promise<void
   await page.getByRole('button', { name: 'コードを確認する' }).click();
   await expect(page.getByRole('checkbox', { name: /利用規約に同意/ })).toBeEnabled();
   await checkAllConsents(page);
+  // 園児の写真の利用同意が初期値のままなら選ぶ欄が出る（GitHub Issue #435）。いまの前提を変えないよう「園内記録のみ」を選ぶ
+  const photoConsent = page.getByRole('radiogroup', { name: /写真の利用同意/ });
+  if (await photoConsent.count()) await photoConsent.getByRole('radio', { name: '園内記録のみ' }).check();
   await page.getByLabel(/保護者の氏名/).fill(spec.name);
   await page.getByLabel(/続柄/).selectOption({ label: spec.relationship ?? '母' });
   await page.getByLabel(/メールアドレス/).fill(spec.email);
