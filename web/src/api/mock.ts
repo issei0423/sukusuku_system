@@ -5857,7 +5857,8 @@ function sessionAlive(u: SessionUser): boolean {
 
 /* ============ ログインの期限（GitHub Issue #210） ============
  *
- * 職員の画面は、最後の操作から ui.auto_logout_minutes を過ぎたら切れる（基本設計書「ログイン」(4-3)）。
+ * 職員の画面は、ui.auto_logout_minutes が 1 以上のときだけ、最後の操作からその分を過ぎたら切れる（基本設計書「ログイン」(4-3)）。
+ * 0・未設定（既定）は切れない（Issue #434。2026-12-04 持ち主の判断。server/session.go の idleLimit と同じ）。
  * 切れる時刻を画面へ返し（sessionStatus）、予告の「続ける」で延ばす（extendSession）。
  * サーバ側は server/session.go の idleDeadline・napExemption と server/api_session.go。同じ規則にしてある。
  *
@@ -5914,12 +5915,21 @@ function idleDeadlineOf(u: SessionUser, s: IdleSession): { deadlineMs: number; n
     }
     from = Math.max(from, jstMs(end));
   }
-  return { deadlineMs: from + settingNumber('ui.auto_logout_minutes', 30) * 60_000, napActive: false };
+  return { deadlineMs: from + idleLimitMinutes() * 60_000, napActive: false };
+}
+
+/**
+ * 自動ログアウトまでの無操作の時間（分）。0 以下は「しない」（既定。Issue #434。2026-12-04 持ち主の判断）。
+ * server/session.go の idleLimit と同じ
+ */
+function idleLimitMinutes(): number {
+  // 負の値も 0 と同じに「行わない」と扱う（server/session.go の idleLimit と同じ）
+  return Math.max(0, settingNumber('ui.auto_logout_minutes', 0));
 }
 
 /** 切れていれば切れた印を付ける。ちょうどの時刻まではまだ使える（server/session.go の sessionAccount と同じ） */
 function expireIfIdle(u: SessionUser, s: IdleSession): void {
-  if (s.ended) return;
+  if (s.ended || idleLimitMinutes() <= 0) return;
   const { deadlineMs, napActive } = idleDeadlineOf(u, s);
   if (!napActive && Date.now() > deadlineMs) s.ended = true;
 }
@@ -5932,10 +5942,16 @@ function touchIdleSession(u: SessionUser, name: string): void {
   if (!s.ended) s.lastActiveMs = Date.now();
 }
 
-/** いまの期限。保護者には自動ログアウトが無いので返さない（server/api_session.go の sessionStatusOf） */
+/** いまの期限。保護者には自動ログアウトが無いので返さない（server/api_session.go の sessionStatusOf）。職員も、設定が 0・未設定なら返さない */
 function idleSessionStatus(u: SessionUser): Promise<SessionStatus> {
   if (u.role === '3') return ok({ auto_logout: false, nap_exempt: false, expires_at: null, remaining_seconds: null });
+  // 自動ログアウトを行わない設定（既定。Issue #434）のときは、期限を返さない（server/api_session.go の sessionStatusOf）
+  // ただし午睡チェックの実施中かは返す。画面はログアウトを止めるかをこの値で決める（サーバと同じ）
   const s = idleSessionOf(u);
+  if (idleLimitMinutes() <= 0) {
+    const { napActive } = idleDeadlineOf(u, s);
+    return ok({ auto_logout: false, nap_exempt: napActive, expires_at: null, remaining_seconds: null });
+  }
   expireIfIdle(u, s);
   if (s.ended) return sessionEnded();
   const { deadlineMs, napActive } = idleDeadlineOf(u, s);

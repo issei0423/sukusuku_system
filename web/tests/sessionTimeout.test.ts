@@ -32,14 +32,90 @@ function setClock(hm: string, sec = 0): void {
   vi.setSystemTime(new Date(`${today()}T${hm}:${String(sec).padStart(2, '0')}+09:00`));
 }
 
+/**
+ * 自動ログアウトの設定（ui.auto_logout_minutes）を変える。既定は 0（行わない。Issue #434）なので、
+ * 切れる動きを確かめるテストは、園が分を入れた形にしてから始める。テストが終わると既定へ戻す
+ */
+function setAutoLogoutMinutes(minutes: number): void {
+  const row = db.settings.find((s) => s.setting_key === 'ui.auto_logout_minutes');
+  if (!row) throw new Error('ui.auto_logout_minutes が無い');
+  row.setting_value = String(minutes);
+}
+
 // 読み込んだときの時刻（setup-clock.ts が止めた 18:00）。ほかのテストファイルに時刻を持ち越さないよう、戻す
 const loadedAt = new Date();
 afterEach(() => {
   vi.setSystemTime(loadedAt);
+  setAutoLogoutMinutes(0);
+});
+
+describe('自動ログアウトは既定では行わない（Issue #434。2026-12-04 持ち主の判断）', () => {
+  it('既定の設定は 0。職員にも期限を返さず、何時間操作しなくても切れない', async () => {
+    expect(db.settings.find((s) => s.setting_key === 'ui.auto_logout_minutes')?.setting_value).toBe('0');
+    setClock('18:00');
+    await api.login(teacher.email, 'pass1234', 'staff');
+    expect(await api.sessionStatus(teacher)).toEqual({
+      auto_logout: false, nap_exempt: false, expires_at: null, remaining_seconds: null,
+    });
+
+    let ended = 0;
+    const stop = onSessionEnded(() => { ended += 1; });
+    try {
+      setClock('23:00');
+      expect(await api.sessionStatus(teacher)).toMatchObject({ auto_logout: false });
+      expect(await api.extendSession(teacher)).toMatchObject({ auto_logout: false, expires_at: null });
+      await api.listChildren(teacher);
+      expect(ended).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
+  it('自動ログアウトを行わない設定でも、開始した午睡チェックの実施中は nap_exempt を返す（ログアウトを止める窓が使う）', async () => {
+    const nap = {
+      nap_session_id: 90_002, class_id: 1, session_date: today(), started_staff_id: 'S003',
+      started_at: `${today()}T13:05:00`, ended_staff_id: null, ended_at: null, is_auto_closed: false,
+    };
+    db.napSessions.push(nap);
+    try {
+      setClock('13:30');
+      await api.login(teacher.email, 'pass1234', 'staff');
+      expect(await api.sessionStatus(teacher)).toEqual({
+        auto_logout: false, nap_exempt: true, expires_at: null, remaining_seconds: null,
+      });
+    } finally {
+      db.napSessions.splice(db.napSessions.indexOf(nap), 1);
+    }
+  });
+
+  it('設定が負の値でも、0 と同じに切らず期限を返さない', async () => {
+    setAutoLogoutMinutes(-1);
+    setClock('18:00');
+    await api.login(teacher.email, 'pass1234', 'staff');
+    setClock('22:00');
+    expect(await api.sessionStatus(teacher)).toEqual({
+      auto_logout: false, nap_exempt: false, expires_at: null, remaining_seconds: null,
+    });
+  });
+
+  it('設定に分を入れると、その分で切れる。0 に戻すと、ログイン中にもその場で切るのをやめる', async () => {
+    setAutoLogoutMinutes(10);
+    setClock('18:00');
+    await api.login(teacher.email, 'pass1234', 'staff');
+    expect(await api.sessionStatus(teacher)).toMatchObject({
+      auto_logout: true, expires_at: `${today()}T18:10:00`, remaining_seconds: 600,
+    });
+
+    // 0 に戻すと、期限を返さない
+    setAutoLogoutMinutes(0);
+    setClock('19:00');
+    expect(await api.sessionStatus(teacher)).toMatchObject({ auto_logout: false, expires_at: null });
+  });
 });
 
 describe('職員の期限（最後の操作から数える）', () => {
   it('期限はログインから30分。尋ねても延びず、操作で延び、裏の読み直しでは延びない', async () => {
+    setAutoLogoutMinutes(30);
     setClock('18:00');
     await api.login(teacher.email, 'pass1234', 'staff');
     expect(await api.sessionStatus(teacher)).toEqual({
@@ -61,6 +137,7 @@ describe('職員の期限（最後の操作から数える）', () => {
   });
 
   it('「続ける」で押した時刻から30分に延びる', async () => {
+    setAutoLogoutMinutes(30);
     setClock('18:00');
     await api.login(teacher.email, 'pass1234', 'staff');
     setClock('18:28');
@@ -70,6 +147,7 @@ describe('職員の期限（最後の操作から数える）', () => {
   });
 
   it('30分ちょうどまでは使え、過ぎたら尋ねても続けても切れたと知らせる。ログインし直せば戻る', async () => {
+    setAutoLogoutMinutes(30);
     setClock('18:00');
     await api.login(teacher.email, 'pass1234', 'staff');
     setClock('18:30');
@@ -102,6 +180,7 @@ describe('午睡チェックの実施中と保護者', () => {
       started_at: `${today()}T13:05:00`, ended_staff_id: null, ended_at: null, is_auto_closed: false,
     };
     db.napSessions.push(nap);
+    setAutoLogoutMinutes(30);
     try {
       setClock('13:30');
       await api.login(teacher.email, 'pass1234', 'staff');

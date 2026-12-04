@@ -42,6 +42,12 @@ const intCheck = (label: string, lo: number, hi: number) => (v: string) => {
   return n === null || n < lo || n > hi ? `${label}は${lo}〜${hi}の整数で入力してください。` : null;
 };
 
+/** 0（その仕組みを使わない）か lo〜hi の整数（server の intOrZeroCheck。自動ログアウト。Issue #434） */
+const intOrZeroCheck = (label: string, lo: number, hi: number) => (v: string) => {
+  const n = strictInt(v);
+  return n === null || (n !== 0 && (n < lo || n > hi)) ? `${label}は、使わないときは0、使うときは${lo}〜${hi}の整数で入力してください。` : null;
+};
+
 const intListCheck = (label: string, lo: number, hi: number) => (v: string) => {
   const seen = new Set<number>();
   for (const p of v.split(',')) {
@@ -144,7 +150,7 @@ export const SETTING_SPECS: Record<string, SettingSpec> = {
   'auth.lock_minutes': other('30', intCheck('ロックの待機時間', 1, 1440)),
   'auth.remember_days': other('30', intCheck('ログイン情報を覚えておく日数', 1, 90)),
   'auth.temp_password_hours': other('48', intCheck('一時パスワードの有効時間', 1, 168)),
-  'ui.auto_logout_minutes': other('30', intCheck('自動ログアウトまでの無操作の時間', 5, 120)),
+  'ui.auto_logout_minutes': other('0', intOrZeroCheck('自動ログアウトまでの無操作の時間', 5, 120)),
   'ui.diary_lock_minutes': other('15', intCheck('日誌の編集ロックの無操作の時間', 5, 60)),
   'scope.handover_grace_days': noEffect(other('30', intCheck('職員の引き継ぎ猶予期間', 1, 90))),
   'scope.guardian_grace_days': noEffect(other('30', intCheck('保護者の猶予期間', 1, 90))),

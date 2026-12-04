@@ -72,6 +72,7 @@ func TestSessionStatusReturnsServerDeadline(t *testing.T) {
 	a, h := newTestApp(t)
 	start := idleTestStart()
 	clock := useFakeClock(a, start)
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
 
 	// 期限はログイン（最初の操作）から30分。サーバが時刻と残りの秒数を返す
@@ -92,6 +93,7 @@ func TestSessionStatusFollowsOperationsInOtherTabs(t *testing.T) {
 	a, h := newTestApp(t)
 	start := idleTestStart()
 	clock := useFakeClock(a, start)
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
 
 	// 予告を出す少し前に、同じブラウザのほかのタブ（同じ Cookie）で操作した。尋ね直せば延びた期限が返る
@@ -109,6 +111,7 @@ func TestExtendSession(t *testing.T) {
 	a, h := newTestApp(t)
 	start := idleTestStart()
 	clock := useFakeClock(a, start)
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
 
 	// 予告が出ている（残り2分）ところで「続ける」を押した。押した時刻から30分に延び、延びた期限を返す
@@ -131,6 +134,7 @@ func TestSessionStatusDuringNapCheck(t *testing.T) {
 	a, h := newTestApp(t)
 	start := idleTestStart()
 	clock := useFakeClock(a, start)
+	setAutoLogoutMinutes(t, a, 30) // 既定は行わない（Issue #434）。園が分を入れた形で確かめる
 	day := start.Format("2006-01-02")
 
 	teacher := login(t, h, "suzuki@hoiku.example.jp", "pass1234", "staff") // S003。さくら組の担任
