@@ -879,7 +879,7 @@ export const settings: Setting[] = [
   setting('auth.remember_days', '30', 'ログイン情報の記憶の保存期間（日）'),
   setting('auth.temp_password_hours', '48', '一時パスワードの有効期限（時間）'),
   // 画面
-  setting('ui.auto_logout_minutes', '30', '自動ログアウトまでの無操作時間（分）'),
+  setting('ui.auto_logout_minutes', '0', '自動ログアウトまでの無操作時間（分。0 は行わない）'),
   setting('ui.diary_lock_minutes', '15', '編集ロックの無操作時間（分）'),
   // 参照範囲
   setting('scope.handover_grace_days', '14', '引き継ぎ猶予期間（日）'),

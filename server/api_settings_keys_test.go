@@ -89,7 +89,7 @@ func TestSettingsAllKeys(t *testing.T) {
 		{"auth.lock_minutes", []string{"0", "1441"}, []string{"1", "1440"}},
 		{"auth.remember_days", []string{"0", "91"}, []string{"1", "90"}},
 		{"auth.temp_password_hours", []string{"0", "169"}, []string{"1", "168"}},
-		{"ui.auto_logout_minutes", []string{"4", "121"}, []string{"5", "120"}},
+		{"ui.auto_logout_minutes", []string{"1", "4", "121", "-1", "00"}, []string{"0", "5", "120"}}, // 0 は「行わない」（Issue #434）
 		{"ui.diary_lock_minutes", []string{"4", "61"}, []string{"5", "60"}},
 		{"scope.handover_grace_days", []string{"0", "91"}, []string{"1", "90"}},
 		{"scope.guardian_grace_days", []string{"0", "91"}, []string{"1", "90"}},

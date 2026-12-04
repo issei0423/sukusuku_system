@@ -492,9 +492,16 @@ run('Go サーバとの結合', () => {
    * 尋ねるだけでは延びず、「続ける」で延びる（server/api_session.go）。西田（S001）は午睡チェックを開始しないので、
    * 午睡の時間帯に回しても期限が返る
    */
-  it('ログインの期限はサーバが返し、尋ねても延びず、「続ける」で延びる（GitHub Issue #210）', async () => {
+  it('ログインの期限はサーバが返し、尋ねても延びず、「続ける」で延びる（GitHub Issue #210）。自動ログアウトは既定では行わない（Issue #434）', async () => {
     await switchTo('nishida@hoiku.example.jp', 'pass1234', 'staff');
     try {
+      // 既定（ui.auto_logout_minutes = 0）では、職員にも期限を返さない。園が分を入れたときだけ返す
+      expect(await http.api.sessionStatus(dummy)).toEqual({
+        auto_logout: false, nap_exempt: false, expires_at: null, remaining_seconds: null,
+      });
+      const view = await http.api.settings(dummy);
+      await http.api.saveSettings(dummy, { 'ui.auto_logout_minutes': '30' }, view.read_at);
+
       const first = await http.api.sessionStatus(dummy);
       expect(first).toMatchObject({ auto_logout: true, nap_exempt: false });
       expect(first.expires_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
@@ -509,6 +516,9 @@ run('Go サーバとの結合', () => {
       expect(extended.auto_logout).toBe(true);
       expect(extended.expires_at! > first.expires_at!).toBe(true);
     } finally {
+      // 設定を既定へ戻す（ほかのテストと、続けて使うデモの DB に残さない）
+      const now = await http.api.settings(dummy);
+      await http.api.saveSettings(dummy, { 'ui.auto_logout_minutes': '0' }, now.read_at);
       await http.api.logout();
     }
   });
