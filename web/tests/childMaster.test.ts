@@ -10,6 +10,7 @@ import { api } from '../src/api/client';
 import type { ChildInput } from '../src/api/client';
 import * as db from '../src/api/mockDb';
 import type { SessionUser } from '../src/api/types';
+import { today } from '../src/api/util';
 
 const admin: SessionUser = {
   account_id: 1, email: 'nishida@hoiku.example.jp', role: '1', display_name: '西田 拓也',
@@ -158,8 +159,10 @@ describe('フリー（担当クラスの無い一般）の閲覧（GitHub Issue 
     await expect(api.medicalHistoriesOf(free, 'C001')).rejects.toThrow('この園児を参照する権限がありません');
   });
 
-  it('午睡チェックの実施を全クラスで読めるが、開始はできない', async () => {
+  // 午睡チェックだけは、フリーも全クラスで開始・記録ができる（GitHub Issue #437、2026-12-04 持ち主の判断。web/tests/napFreeStaff.test.ts）。
+  // それまでは「読めるが、開始はできない」だった
+  it('午睡チェックの実施を全クラスで読め、開始もできる', async () => {
     await expect(api.classState(free, 1, null)).resolves.toBeTruthy();
-    await expect(api.startSession(free, 1, '2026-10-29')).rejects.toThrow('このクラスの午睡チェックを開始する権限がありません');
+    await expect(api.startSession(free, 3, today())).resolves.toMatchObject({ class_id: 3 });
   });
 });
