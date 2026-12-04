@@ -432,7 +432,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await expect(region).toBeVisible();
     const tabs = g.page.getByRole('navigation', { name: '主な画面' });
     await expect.soft(tabs.getByRole('link', { name: /成長/ })).toBeVisible();
-    await expect.soft(tabs, '「新着」の字は出ない').not.toContainText('新着');
+    // 下のタブは連絡帳にも「新着 n」を添える（デモデータのクラスのようすで 1 になる）。成長のタブだけを見る
+    await expect.soft(tabs.getByRole('link', { name: /成長/ }), '成長のタブに「新着」の字は出ない').not.toContainText('新着');
     await openGrowthFromHome(g.page, c.B.name);
     await expect.soft(growthBody(g.page), '身長・体重の区画').toContainText('まだ測った値はありません');
     await expect.soft(achievements(g.page)).toContainText('まだ成長の記録はありません。身体測定や発達チェックのあとに届きます');
