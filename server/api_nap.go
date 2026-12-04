@@ -199,7 +199,7 @@ func (a *app) handleStartNapSession(w http.ResponseWriter, r *http.Request) {
 	if req.Date == "" {
 		req.Date = today()
 	}
-	if !a.canUseClass(u, req.ClassID) {
+	if !a.canUseNapClass(u, req.ClassID) {
 		writeForbidden(w, "このクラスの午睡チェックを開始する権限がありません")
 		return
 	}
@@ -275,7 +275,7 @@ func (a *app) handleEndNapSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "午睡チェックが見つかりません")
 		return
 	}
-	if !a.canUseClass(u, classID) {
+	if !a.canUseNapClass(u, classID) {
 		writeForbidden(w, "このクラスの午睡チェックを終了する権限がありません")
 		return
 	}
@@ -418,7 +418,7 @@ func (a *app) handleNapRecord(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "体温は小数第1位までで入力してください")
 		return
 	}
-	if !a.canSeeChild(u, req.ChildID) {
+	if !a.canRecordNapChild(u, req.ChildID) {
 		writeForbidden(w, "この園児を記録する権限がありません")
 		return
 	}
@@ -434,7 +434,7 @@ func (a *app) handleNapRecord(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "午睡チェックが見つかりません")
 		return
 	}
-	if !a.canUseClass(u, sessionClass) {
+	if !a.canUseNapClass(u, sessionClass) {
 		writeForbidden(w, "このクラスの午睡チェックを記録する権限がありません")
 		return
 	}
@@ -718,7 +718,7 @@ func (a *app) handleRecordNapAbnormal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if !a.canSeeChild(u, req.ChildID) {
+	if !a.canRecordNapChild(u, req.ChildID) {
 		writeForbidden(w, "この園児を記録する権限がありません")
 		return
 	}
@@ -741,7 +741,7 @@ func (a *app) handleRecordNapAbnormal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "午睡チェックが見つかりません")
 		return
 	}
-	if !a.canUseClass(u, sessionClass) {
+	if !a.canUseNapClass(u, sessionClass) {
 		writeForbidden(w, "このクラスの午睡チェックへ記録する権限がありません")
 		return
 	}

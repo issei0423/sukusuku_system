@@ -255,6 +255,34 @@ func (a *app) canUseClass(u *SessionUser, classID int64) bool {
 	return u.isGeneralStaff() && u.ClassID != nil && *u.ClassID == classID
 }
 
+/*
+canUseNapClass は、その職員が、そのクラスの午睡チェックを開始・終了・記録できるか。canUseClass に、フリーの全クラスを足したもの。
+
+担当クラスの無い一般（フリー）は、どのクラスの午睡チェックでも開始・記録（確認・ねた・おきた・対象外・異常時の記録）ができる。
+担任は自クラスだけ。保存した記録を直す規則（担任と管理者）は変えない。ほかの機能（日誌・連絡帳など）には広げない
+（canUseClass は変えない。GitHub Issue #437、2026-12-04 持ち主の判断）。モックは web/src/api/mock.ts の canUseNapClass
+*/
+func (a *app) canUseNapClass(u *SessionUser, classID int64) bool {
+	return a.canUseClass(u, classID) || (u.isFreeStaff() && a.canReadClass(u, classID))
+}
+
+// canRecordNapChild は、その職員が、その園児の午睡の記録（確認・異常時の記録）を付けられるか。
+// canSeeChild に、フリーの在籍中の園児を足したもの（canReadChild と同じ範囲。GitHub Issue #437）。モックは web/src/api/mock.ts の canRecordNapChild
+func (a *app) canRecordNapChild(u *SessionUser, childID string) bool {
+	if u.isFreeStaff() {
+		return a.canReadChild(u, childID)
+	}
+	return a.canSeeChild(u, childID)
+}
+
+// canWriteNapSleep は、その職員が、その園児の「ねた・おきた・対象外」を書けるか。contactAccess の Write に、
+// フリーの在籍中の園児を足したもの（連絡帳の書き込み contactAccess 自体は変えない。GitHub Issue #437）。
+// モックは web/src/api/mock.ts の napSleepTarget
+func (a *app) canWriteNapSleep(u *SessionUser, childID string) bool {
+	acc := a.contactAccess(u, childID)
+	return acc.Write || (u.isFreeStaff() && acc.Read)
+}
+
 // ---- 名前の解決 ----
 
 func (a *app) childName(childID string) string {
