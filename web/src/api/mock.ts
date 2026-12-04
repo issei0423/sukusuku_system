@@ -2514,7 +2514,8 @@ export const napApi = {
     // 起票したヒヤリハットの文は添えない。一般（保育士）もこの一覧を読めるため、日誌を開けるかどうかと関わりなく
     // 日誌の本文が読めてしまう。ヒヤリハット側の文は帳票（napReport。管理者だけ）が出す。サーバ側も同じ
     return ok(db.napAbnormals
-      .filter((a) => canSeeChild(user, a.child_id))
+      // フリーは在籍中の全園児の記録を読める（canReadChild。Issue #437）。担任は自クラスの園児だけ。起票（raiseIncidentDiary）は広げない
+      .filter((a) => canReadChild(user, a.child_id))
       .sort((a, b) => b.found_at.localeCompare(a.found_at) || b.nap_abnormal_id - a.nap_abnormal_id)
       .map((a) => abnormalRow(user, a)));
   },

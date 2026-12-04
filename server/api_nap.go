@@ -631,7 +631,9 @@ func (a *app) handleNapAbnormals(w http.ResponseWriter, r *http.Request) {
 
 	out := []napAbnormalView{}
 	for _, x := range all {
-		if !a.canSeeChild(u, x.ChildID) {
+		// フリーは在籍中の全園児の記録を読める（canReadChild。GitHub Issue #437、2026-12-04 持ち主の判断）。
+		// 担任は自クラスの園児だけ。ヒヤリハットの起票（handleRaiseIncidentDiary）は広げない
+		if !a.canReadChild(u, x.ChildID) {
 			continue
 		}
 		a.fillNapAbnormal(u, &x)

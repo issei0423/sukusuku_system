@@ -109,3 +109,48 @@ func TestClassStaffNapStaysOwnClass(t *testing.T) {
 	expectStatus(t, request(t, h, kubota, "POST", sess+"/sleeps", `{"child_id":"C001"}`), http.StatusForbidden)
 	expectStatus(t, request(t, h, kubota, "POST", sess+"/end", ""), http.StatusForbidden)
 }
+
+/*
+異常時の記録の一覧は、フリーは在籍中の全園児ぶんを読める（canReadChild。GitHub Issue #437、2026-12-04 持ち主の判断）。
+担任はほかのクラスのものを見られないまま。ヒヤリハットの起票は広げない（フリーは起票できない）。
+モックの同じ観点は web/tests/napFreeStaff.test.ts
+*/
+func TestFreeStaffReadsAbnormalListOfEveryClass(t *testing.T) {
+	a, h := newTestApp(t)
+	suzuki := loginAs(a, accTeacher, "staff") // さくら組の担任
+	kubota := loginAs(a, accOtherTeacher, "staff")
+	list := func(c *http.Cookie) map[string]bool {
+		var rows []struct {
+			ChildID string `json:"child_id"`
+		}
+		if err := json.Unmarshal(call(t, h, c, "GET", "/api/nap/abnormals", "").Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, r := range rows {
+			out[r.ChildID] = true
+		}
+		return out
+	}
+	// ひまわり組（C013）の園児の異常時の記録を足す（デモの記録はさくら組の園児）
+	if _, err := a.db.Exec(`INSERT INTO t_nap_abnormal (nap_session_id, child_id, found_at, recorded_at, situation, response, staff_id, diary_id)
+		VALUES (4, 'C013', ?, ?, '状況', '対応', 'S005', NULL)`, now(), now()); err != nil {
+		t.Fatal(err)
+	}
+	own := list(suzuki)
+	if !own["C005"] || own["C013"] {
+		t.Fatalf("担任（さくら組）の一覧 = %v, want さくら組の園児だけ", own)
+	}
+	if got := list(kubota); !got["C013"] || got["C005"] {
+		t.Fatalf("担任（ひまわり組）の一覧 = %v, want ひまわり組の園児だけ", got)
+	}
+	// 久保田をフリーにする
+	if _, err := a.db.Exec(`UPDATE t_class_staff SET class_id = 11 WHERE staff_id = 'S005'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(kubota); !got["C005"] || !got["C013"] {
+		t.Fatalf("フリーの一覧 = %v, want 全クラスの園児", got)
+	}
+	// ヒヤリハットの起票は広げない（さくら組の C005 の記録は未起票）
+	expectStatus(t, request(t, h, kubota, "POST", "/api/nap/abnormals/2/incident", ""), http.StatusForbidden)
+}

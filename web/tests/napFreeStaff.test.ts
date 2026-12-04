@@ -78,3 +78,25 @@ describe('担任は、これまでどおり自クラスだけ', () => {
     await expect(api.endSession(himawariTeacher, s.nap_session_id)).rejects.toThrow('終了する権限がありません');
   });
 });
+
+describe('異常時の記録の一覧は、フリーは全クラスぶんを読める（canReadChild）', () => {
+  it('担任はほかのクラスのものを見られないまま。ヒヤリハットの起票は広げない', async () => {
+    // 2 はさくら組・久保田 陸（C005）の記録。未起票。ひまわり組の園児（C013）の記録を足す
+    db.napAbnormals.push({
+      nap_abnormal_id: 990437, nap_session_id: 4, child_id: 'C013', found_at: `${today()}T13:00:00`,
+      situation: '状況', response: '対応', staff_id: 'S005', diary_id: null,
+    });
+    const ids = async (u: SessionUser) => new Set((await api.abnormals(u)).map((r) => r.child_id));
+    const sakura = await ids(teacher);
+    expect(sakura.has('C005')).toBe(true);
+    expect(sakura.has('C013')).toBe(false);
+    const himawari = await ids(himawariTeacher);
+    expect(himawari.has('C013')).toBe(true);
+    expect(himawari.has('C005')).toBe(false);
+    const all = await ids(free);
+    expect(all.has('C005')).toBe(true);
+    expect(all.has('C013')).toBe(true);
+    await expect(api.raiseIncidentDiary(free, 2)).rejects.toThrow();
+    expect(db.napAbnormals.find((a) => a.nap_abnormal_id === 2)!.diary_id).toBeNull();
+  });
+});
