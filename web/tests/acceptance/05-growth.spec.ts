@@ -251,7 +251,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     if (hadReason) await reasonBox.first().fill(reason);
     await row.getByRole('button', { name: '上書きする' }).click();
     const dlg = page.getByRole('dialog');
-    if (await dlg.isVisible().catch(() => false)) {
+    // isVisible は待たない。確認のダイアログが出るのを2秒まで待ってから見る（出ない作りなら、そのまま進む）
+    if (await dlg.first().waitFor({ state: 'visible', timeout: 2_000 }).then(() => true, () => false)) {
       reasonBox = dlg.getByRole('textbox', { name: /理由/ });
       if (await reasonBox.count()) await reasonBox.fill(reason);
       await dlg.getByRole('button', { name: /上書き|保存|はい/ }).last().click();
@@ -305,7 +306,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     const row = main(page).getByRole('row').filter({ hasText: c.A.name });
     await row.getByRole('button', { name: '提案に戻す' }).click();
     const dlg = page.getByRole('dialog');
-    if (await dlg.isVisible().catch(() => false)) await dlg.getByRole('button', { name: /戻す|はい/ }).last().click();
+    // isVisible は待たない。確認のダイアログが出るのを2秒まで待ってから見る（出ない作りなら、そのまま進む）
+    if (await dlg.first().waitFor({ state: 'visible', timeout: 2_000 }).then(() => true, () => false)) await dlg.getByRole('button', { name: /戻す|はい/ }).last().click();
     await expect.soft(row).not.toContainText('手動上書き');
     await openDevList(page);
     expect.soft(await devCell(page, c.A.name, '次回の予定日')).toContain(slash(addDays(R, 120)));
@@ -1507,7 +1509,8 @@ test.describe('シート05 入力チェック', () => {
     const d = addDays(jstToday(), -2);
     await tryPhys(page, f, d, '65.55', '7.00');
     const again = main(page).getByRole('button', { name: 'このまま登録する' });
-    if (await again.isVisible().catch(() => false)) await again.click();
+    // isVisible は待たない。「このまま登録する」が出るのを3秒まで待ってから見る（出ない作りなら、そのまま進む）
+    if (await again.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) await again.click();
     await page.waitForTimeout(800);
     expect.soft(rowsOn(f, d).length, '登録されない（丸めて保存しない）').toBe(0);
     await evidence(page, '05-I005');
@@ -1527,7 +1530,8 @@ test.describe('シート05 入力チェック', () => {
     const d = addDays(jstToday(), -3);
     await tryPhys(page, f, d, '65.0', '7.255');
     const again = main(page).getByRole('button', { name: 'このまま登録する' });
-    if (await again.isVisible().catch(() => false)) await again.click();
+    // isVisible は待たない。「このまま登録する」が出るのを3秒まで待ってから見る（出ない作りなら、そのまま進む）
+    if (await again.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) await again.click();
     await page.waitForTimeout(800);
     expect.soft(rowsOn(f, d).length, '登録されない（丸めて保存しない）').toBe(0);
     await evidence(page, '05-I007');
