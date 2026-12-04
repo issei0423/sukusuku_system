@@ -13,7 +13,7 @@ import {
   BODY_JUDGEMENT_WORDS, COMPARE_DISCLAIMER, DEV_JUDGEMENT_WORDS, GROWTH_DISCLAIMER,
   achievementItems, achievements, addDays, addMonths, addPhrase, ageInMonths, apiAs, categoryLabel,
   checksOf, clickAndWait, countIn, createChildren, dashboardRow, devCell, devRow, draftButton, finalize, finalizeButton,
-  growthBody, historyRow, homeRegion, implDate, itemGroups, itemNames, judgementWords, lastOpLogId, latestSchedule, loginIn,
+  growthBody, growthTab, historyRow, homeRegion, implDate, itemGroups, itemNames, judgementWords, lastOpLogId, latestSchedule, loginIn,
   main, makeFamily, makeFreeStaff, md, messageBox, monthsRe, nameCheckDialog, newWindow, noteBox, opLogsSince,
   openDevInput, openDevList, openGrowthFromHome, openPhysical, physChild, physDate, physicalOf, registerButton,
   registerPhysical, resultsOf, saveDraft, schedulesOf, selectPhysChild, setAll, setImplDate, setPhysDate, setResult, setting,
@@ -613,7 +613,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     expect.soft(dialogs, 'スクリプトが動かない').toEqual([]);
     await evidence(g.page, '05-018');
     await g.page.goto('/guardian');
-    await expect.soft(homeRegion(g.page, c.B.name)).toContainText('新しい記録があります');
+    await expect.soft(growthTab(g.page), '成長のタブに「新着」').toContainText('新着');
+    await expect.soft(homeRegion(g.page, c.B.name), '区画には出ない').not.toContainText('新しい記録があります');
     const ch = checksOf(c.B.id).filter((x) => x.status === '2').pop() ?? checksOf(c.B.id).pop();
     expect.soft(ch?.status).toBe('2');
     expect.soft(ch?.finalized_at ?? '').toMatch(new RegExp(`^${T}`));
@@ -752,7 +753,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await expect.soft(grow).toContainText('きょう');
     await evidence(g.page, '05-022');
     await g.page.goto('/guardian');
-    await expect.soft(homeRegion(g.page, c.B.name)).toContainText('新しい記録があります');
+    await expect.soft(growthTab(g.page), '成長のタブに「新着」').toContainText('新着');
+    await expect.soft(homeRegion(g.page, c.B.name), '区画には出ない').not.toContainText('新しい記録があります');
     const p = physicalOf(c.B.id);
     expect.soft(p.length).toBe(1);
     expect.soft(p[0]?.measured_on).toBe(T);
@@ -948,8 +950,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await login(page, 'staffHimawari');
     await physA(page, c.A);
     const g = await family(browser, playwright, c.A, 'A');
-    const region = homeRegion(g.page, c.A.name);
-    await expect.soft(region).toContainText('新しい記録があります');
+    await expect.soft(growthTab(g.page), '成長のタブに「新着」').toContainText('新着');
+    await expect.soft(homeRegion(g.page, c.A.name), '区画には出ない').not.toContainText('新しい記録があります');
     await openGrowthFromHome(g.page, c.A.name);
     await expect.soft(g.page.getByRole('main').getByRole('img', { name: /顔/ }), '顔写真は出ない').toHaveCount(0);
     await expect.soft(g.page.getByRole('main').getByRole('combobox'), '別の園児へ切り替える操作が無い').toHaveCount(0);
@@ -1070,7 +1072,8 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await expect.soft(item).toContainText('きょう');
     await evidence(g.page, '05-032');
     await g.page.goto('/guardian');
-    await expect.soft(homeRegion(g.page, c.A.name)).toContainText('新しい記録があります');
+    await expect.soft(growthTab(g.page), '成長のタブに「新着」').toContainText('新着');
+    await expect.soft(homeRegion(g.page, c.A.name), '区画には出ない').not.toContainText('新しい記録があります');
     const ch = checksOf(c.A.id)[0];
     expect.soft(ch?.status).toBe('2');
     expect.soft(ch?.finalized_at ?? '').toMatch(new RegExp(`^${T}`));
