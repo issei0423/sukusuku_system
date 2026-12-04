@@ -138,7 +138,7 @@ async function prepare(pw: RequestFactory, page: Page): Promise<Prep> {
     const code = await issueCode(admin, ids[child]);
     const anon = await newApi(pw);
     await json(`${key} の新規登録`, anon.post('/api/signup', {
-      data: { code, email: guardians[key].email, password: guardians[key].password, guardian_name: `受入 保護者 08 ${key}`, relationship: '母', terms_agreed: true, terms_version: version, phone_number1: '090-0000-0008' },
+      data: { code, email: guardians[key].email, password: guardians[key].password, guardian_name: `受入 保護者 08 ${key}`, relationship: '母', terms_agreed: true, terms_version: version, phone_number1: '090-0000-0008', photo_consent_level: '1' },
     }));
   }
   const codeV = await issueCode(admin, ids.V);

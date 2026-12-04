@@ -11,7 +11,7 @@ import type {
   DevelopmentCheck, DevelopmentResultRecord, MealAmount, ContactEventType, Setting,
 } from './types';
 import type { GuardianNotice, GuardianNoticeMethod } from './types';
-import type { Allergy } from './types';
+import type { Allergy, PhotoConsentLevel } from './types';
 import type { BodyPosition, Breathing, Complexion } from './types';
 
 /** ログインの失敗理由。画面が分岐に使う（図/画面詳細図.md「職員用トップ／保護者用トップ」(2-1)） */
@@ -804,6 +804,11 @@ export interface InvitationPreview {
   child_name?: string;
   /** 【仮置き】ダイアログの続柄の初期値（最初に登録したときの続柄。設計は渡し方を決めていない。web/仮置き値.md） */
   relationship?: string;
+  /**
+   * その園児のいまの写真の利用同意（園児名は返さない新規登録の途中にも入る）。'1'（初期値）のあいだは登録で選んでもらい、
+   * それ以外はすでに決まっているので示すだけ（server/api_guardian.go の photoConsentOnJoin。GitHub Issue #435）
+   */
+  photo_consent_level?: PhotoConsentLevel;
 }
 
 /** POST /api/guardian/children の応答（詳細設計書「お子さまの追加」(4-15 (1))） */

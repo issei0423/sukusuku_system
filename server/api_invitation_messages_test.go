@@ -113,7 +113,7 @@ func TestAddChildLoserOfSameCodeGetsUsedMessage(t *testing.T) {
 	}
 	mustExec(t, a, `UPDATE t_invitation_code SET status = '2', used_account_id = 9, used_at = ? WHERE code = ?`, now(), codeHanako)
 
-	_, fail := a.addChildTx(u, code, "母")
+	_, fail := a.addChildTx(u, code, "母", "")
 	if fail == nil || fail.status != http.StatusBadRequest || fail.message != wantInvitationUsed {
 		t.Fatalf("負けた2つ目: %+v, want 400 %q", fail, wantInvitationUsed)
 	}

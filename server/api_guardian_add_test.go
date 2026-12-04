@@ -100,9 +100,10 @@ func TestVerifyInvitationForGuardian(t *testing.T) {
 	a, h := newTestApp(t)
 	guardian := loginAs(a, accGuardian, "guardian")
 
-	// ログインしていない人（新規登録の途中）には、園児名を返さない（今の動きのまま）
+	// ログインしていない人（新規登録の途中）には、園児名を返さない。写真の利用同意のいまの段階だけは返す
+	// （登録の画面が、選んでもらうか示すだけかを決めるため。GitHub Issue #435）
 	anon := send(t, h, nil, "POST", "/api/invitation/verify", `{"code":"`+codeHanako+`"}`)
-	if anon.Code != http.StatusOK || strings.TrimSpace(anon.Body.String()) != `{"ok":true}` {
+	if anon.Code != http.StatusOK || strings.TrimSpace(anon.Body.String()) != `{"ok":true,"photo_consent_level":"2"}` {
 		t.Fatalf("ログインしていない人への応答: %d %s", anon.Code, anon.Body.String())
 	}
 	// 職員にも返さない

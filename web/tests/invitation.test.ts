@@ -27,13 +27,14 @@ describe('招待コード', () => {
 
   it('未使用のコードは確認できる（園児名は返さない）', async () => {
     const r = await api.verifyInvitationCode('ABCD-1234-EFGH');
-    expect(r).toEqual({ ok: true });
+    // 写真の利用同意のいまの段階は返す（GitHub Issue #435）
+    expect(r).toEqual({ ok: true, photo_consent_level: '2' });
     // 誰の保護者かを名乗る前の段階のため、園児名を含めない（画面詳細図 2-3）
     expect(JSON.stringify(r)).not.toContain('西田');
   });
 
   it('大文字小文字を問わず照合する', async () => {
-    await expect(api.verifyInvitationCode('abcd-1234-efgh')).resolves.toEqual({ ok: true });
+    await expect(api.verifyInvitationCode('abcd-1234-efgh')).resolves.toEqual({ ok: true, photo_consent_level: '2' });
   });
 
   it('1枚のコードは1アカウントの登録にのみ使える', async () => {

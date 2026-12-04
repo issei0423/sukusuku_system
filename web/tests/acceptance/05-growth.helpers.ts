@@ -334,6 +334,9 @@ export async function makeFamily(page: Page, pw: RequestFactory, child: ChildSpe
   await page.getByRole('button', { name: 'コードを確認する' }).click();
   await expect(page.getByRole('checkbox', { name: /利用規約に同意/ })).toBeEnabled();
   await checkAllConsents(page);
+  // 園児の写真の利用同意が初期値のままなら選ぶ欄が出る（GitHub Issue #435）。いまの前提を変えないよう「園内記録のみ」を選ぶ
+  const photoConsent = page.getByRole('radiogroup', { name: /写真の利用同意/ });
+  if (await photoConsent.count()) await photoConsent.getByRole('radio', { name: '園内記録のみ' }).check();
   await page.getByLabel(/保護者の氏名/).fill(`受入 保護者${who.label}`);
   await page.getByLabel(/続柄/).selectOption({ label: who.relationship });
   await page.getByLabel(/メールアドレス/).fill(email);

@@ -12,7 +12,7 @@ import type {
   Child, ClassRoom, Diary, SessionUser, Role, NapRecord, NapSession,
   PhysicalRecord, GrowthStandard, DevelopmentCheck, DevelopmentResultRecord,
   DevelopmentItem, DevelopmentCategory, ChatRoom, ChatMessage, Allergy, Paged, Sex, Handout,
-  CalendarMonth, CalendarEvent, CalendarEventInput,
+  CalendarMonth, CalendarEvent, CalendarEventInput, PhotoConsentLevel,
 } from './types';
 import type {
   LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView,
@@ -413,6 +413,8 @@ const apiAuth = {
     code: string; email: string; password: string; guardian_name: string; relationship: string;
     /** 利用規約に同意したかと、画面に出して同意を得た規約の版（GitHub Issue #170） */
     terms_agreed: boolean; terms_version: string;
+    /** 写真の利用同意の選択。園児の同意が初期値のままのときだけ必須（GitHub Issue #435） */
+    photo_consent_level?: PhotoConsentLevel;
   }): Promise<SessionUser> {
     const u = await post<SessionUser>('/api/signup', input);
     await loadReferenceFor(u);
@@ -927,8 +929,8 @@ const guardianApi = {
    * お子さまの追加（詳細設計書「お子さまの追加」(4-15 (1))）。紐づけ・招待コードの使用済み・個人チャットとクラスグループへの参加を1つの処理で行う。
    * 参照表（園児名・自児の一覧）に加わった園児が載るよう、園児の登録と同じく読み直す
    */
-  async addChild(_u: SessionUser, code: string, relationship: string): Promise<AddChildResult> {
-    const r = await post<AddChildResult>('/api/guardian/children', { code, relationship });
+  async addChild(_u: SessionUser, code: string, relationship: string, photoConsent?: PhotoConsentLevel): Promise<AddChildResult> {
+    const r = await post<AddChildResult>('/api/guardian/children', { code, relationship, photo_consent_level: photoConsent });
     await loadReference();
     return r;
   },

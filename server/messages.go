@@ -148,6 +148,8 @@ const (
 	msgChildAlreadyAdded    = "このお子さまはすでに追加されています。"
 	msgRelationshipRequired = "続柄を選んでください。"
 	msgAddChildFailed       = "追加できませんでした。もう一度お試しください。"
+	// 登録・お子さまの追加のときの写真の利用同意（GitHub Issue #435。2026-12-04 持ち主の判断）
+	msgPhotoConsentRequired = "写真の利用同意を選んでください。"
 )
 
 /*

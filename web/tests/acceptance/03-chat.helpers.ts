@@ -324,7 +324,7 @@ export async function signUp(pw: RequestFactory, code: string, key: string): Pro
   const anon = await newApi(pw);
   const g: NewGuardian = { email: `t03-${key}@example.jp`, password: `ukeire-03-${key}-pw`, name: `受入 保護者 ${key}` };
   await okJson(`保護者 ${key} の新規登録`, anon.post('/api/signup', {
-    data: { code, email: g.email, password: g.password, guardian_name: g.name, relationship: '母', terms_agreed: true, terms_version: await termsVersion(anon), phone_number1: '090-0000-0303' },
+    data: { code, email: g.email, password: g.password, guardian_name: g.name, relationship: '母', terms_agreed: true, terms_version: await termsVersion(anon), phone_number1: '090-0000-0303', photo_consent_level: '1' },
   }));
   return g;
 }
