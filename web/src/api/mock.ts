@@ -17,7 +17,7 @@ import { DEFAULT_MILESTONE_MONTHS, parseMilestones, recommendedScheduleDate } fr
 import { CURRENT_TERMS_VERSION } from './mockDb';
 import type { AbnormalGuardianNoticeInput } from './shapes';
 import { GUARDIAN_NOTICE_METHOD_ORDER, RESTORE_LINK_DAYS } from './codes';
-import type { GuardianNoticeMethod } from './types';
+import type { DiaryTemplate, GuardianNoticeMethod, PhraseRecord } from './types';
 import type {
   Account, Child, ClassRoom, Diary, DiaryContactChange, DiaryIncident, SessionUser, Role,
   InvitationCode, NapRecord, NapSession, NapAbnormal, PhysicalRecord, GrowthStandard,
@@ -1238,7 +1238,8 @@ export const diaryApi = {
     return ok({ ...withDiaryNames(d), contact_changes: diaryContactChanges(d), ...(hidden.length ? { hidden_contact_items: hidden } : {}) });
   },
 
-  async templates(): Promise<typeof db.diaryTemplates> { return ok(db.diaryTemplates); },
+  // 取り消した雛形は呼び出しの一覧に返さない（詳細設計書「日誌の雛形」(4-10 (5))。server/api_diary.go の handleDiaryTemplates）
+  async templates(): Promise<typeof db.diaryTemplates> { return ok(db.diaryTemplates.filter((t) => !t.is_deleted).map((t) => ({ ...t }))); },
   async phrases(): Promise<string[]> { return ok(db.fixedPhrases); },
   /**
    * 日誌の添付。日誌本体と同じ参照範囲に従い、保護者には返さない（詳細設計書「日誌」(4-13)、
@@ -6834,7 +6835,7 @@ const contactFacilityApi = {
     if (!['1', '2', '3', '4'].includes(scope)) return fail(MSG.badRequest);
     return ok(db.phrases.filter((p) => p.phrase_scope === scope && !p.is_deleted)
       .sort((a, b) => a.display_order - b.display_order || a.phrase_id - b.phrase_id)
-      .map((p) => ({ phrase_id: p.phrase_id, phrase_scope: p.phrase_scope, body: p.body, display_order: p.display_order })));
+      .map(phraseOf));
   },
 };
 
@@ -7571,6 +7572,143 @@ const guardianApi = {
 };
 
 /* ============ 画面が使う入口 ============ */
+
+/* ============ 設定画面の「定型文・雛形」 ============
+ * 詳細設計書「設定画面（管理者）」(2-14 (3))・「定型文」(4-10 (4))・「日誌の雛形」(4-10 (5))、決めたこと D-43。
+ * サーバ側は server/api_settings_phrases.go。規則を変えるときは両方を直す（GitHub Issue #302）
+ */
+const PHRASE_MSG = {
+  required: '定型文を入力してください。',
+  tooLong: '定型文は100文字以内で入力してください。',
+  conflict: 'ほかの管理者が定型文を変えました。読み直してから変えてください。',
+  templateName: '雛形名を入力してください。',
+  templateNameLong: '雛形名は50文字以内で入力してください。',
+  templateBody: '本文を入力してください',
+  templateBodyLong: '本文は2,000文字以内で入力してください',
+  templateConflict: 'ほかの管理者が雛形を変えました。読み直してから変えてください。',
+} as const;
+
+const PHRASE_SCOPES = ['1', '2', '3', '4'] as const;
+
+/** 定型文を、画面へ返す形（版を添える）にする */
+function phraseOf(p: PhraseRecord): Phrase {
+  return { phrase_id: p.phrase_id, phrase_scope: p.phrase_scope, body: p.body, display_order: p.display_order, updated_at: p.updated_at };
+}
+
+function phrasesInScope(scope: Phrase['phrase_scope']): PhraseRecord[] {
+  return db.phrases.filter((p) => p.phrase_scope === scope && !p.is_deleted)
+    .sort((a, b) => a.display_order - b.display_order || a.phrase_id - b.phrase_id);
+}
+
+const phraseLogValue = (p: PhraseRecord) => fieldsJSON([['phrase_scope', p.phrase_scope], ['body', p.body], ['display_order', p.display_order]]);
+const templateLogValue = (t: DiaryTemplate) => fieldsJSON([['record_type', t.record_type], ['template_name', t.template_name], ['body', t.body]]);
+const versionConflict = (message: string) => Promise.reject(new MockApiError({ message, kind: 'version_conflict' }));
+
+const phraseSettingsApi = {
+  /** 定型文を足す（phrase_id なし）・直す（phrase_id と読んだ版）。POST /api/phrases */
+  async savePhrase(user: SessionUser, input: { phrase_id?: number; phrase_scope: Phrase['phrase_scope']; body: string; updated_at?: string }): Promise<Phrase> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (!(PHRASE_SCOPES as readonly string[]).includes(input.phrase_scope)) return fail(MSG.badRequest);
+    const body = (input.body ?? '').trim();
+    if (!body) return fail(PHRASE_MSG.required);
+    if (tooLong(body, 100)) return fail(PHRASE_MSG.tooLong);
+    const at = now();
+    if (input.phrase_id === undefined) {
+      const order = Math.max(0, ...db.phrases.filter((p) => p.phrase_scope === input.phrase_scope).map((p) => p.display_order)) + 1;
+      const row: PhraseRecord = {
+        phrase_id: Math.max(0, ...db.phrases.map((p) => p.phrase_id)) + 1, phrase_scope: input.phrase_scope, body,
+        display_order: order, is_deleted: false, updated_staff_id: user.staff_id ?? '', created_at: at, updated_at: at,
+      };
+      db.phrases.push(row);
+      log(user.account_id, '9', '1', 'm_phrase', row.phrase_id, null, null, phraseLogValue(row));
+      return ok(phraseOf(row));
+    }
+    const row = db.phrases.find((p) => p.phrase_id === input.phrase_id && !p.is_deleted);
+    if (!row || row.phrase_scope !== input.phrase_scope || row.updated_at !== input.updated_at) return versionConflict(PHRASE_MSG.conflict);
+    const before = phraseLogValue(row);
+    row.body = body;
+    row.updated_staff_id = user.staff_id ?? '';
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '2', 'm_phrase', row.phrase_id, null, before, phraseLogValue(row));
+    return ok(phraseOf(row));
+  },
+
+  /** その使う場所の並びを、送った ID の順にする。取り消していない ID を過不足なく送らないと 409。POST /api/phrases/order */
+  async orderPhrases(user: SessionUser, scope: Phrase['phrase_scope'], ids: number[]): Promise<Phrase[]> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (!(PHRASE_SCOPES as readonly string[]).includes(scope)) return fail(MSG.badRequest);
+    const current = phrasesInScope(scope);
+    const known = new Set(current.map((p) => p.phrase_id));
+    if (ids.length !== current.length || new Set(ids).size !== ids.length || ids.some((id) => !known.has(id))) {
+      return versionConflict(PHRASE_MSG.conflict);
+    }
+    const beforeIds = current.map((p) => p.phrase_id);
+    ids.forEach((id, i) => {
+      const row = current.find((p) => p.phrase_id === id)!;
+      row.display_order = i + 1;
+      row.updated_staff_id = user.staff_id ?? '';
+      row.updated_at = laterVersion(row.updated_at);
+    });
+    log(user.account_id, '9', '2', 'm_phrase', null, null,
+      fieldsJSON([['phrase_scope', scope], ['phrase_ids', beforeIds]]), fieldsJSON([['phrase_scope', scope], ['phrase_ids', ids]]));
+    return ok(phrasesInScope(scope).map(phraseOf));
+  },
+
+  /** 定型文を消す（論理削除）。DELETE /api/phrases/{id} */
+  async deletePhrase(user: SessionUser, phraseId: number): Promise<{ ok: true }> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    const row = db.phrases.find((p) => p.phrase_id === phraseId && !p.is_deleted);
+    if (!row) return versionConflict(PHRASE_MSG.conflict);
+    const before = phraseLogValue(row);
+    row.is_deleted = true;
+    row.updated_staff_id = user.staff_id ?? '';
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '4', 'm_phrase', row.phrase_id, null, before, null);
+    return ok({ ok: true });
+  },
+
+  /** 日誌の雛形を足す・直す。POST /api/diaries/templates */
+  async saveDiaryTemplate(user: SessionUser, input: { diary_template_id?: number; record_type: DiaryTemplate['record_type']; template_name: string; body: string; updated_at?: string }): Promise<DiaryTemplate> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (!(PHRASE_SCOPES as readonly string[]).includes(input.record_type)) return fail(MSG.badRequest);
+    const name = (input.template_name ?? '').trim();
+    if (!name) return fail(PHRASE_MSG.templateName);
+    if (tooLong(name, 50)) return fail(PHRASE_MSG.templateNameLong);
+    if (!(input.body ?? '').trim()) return fail(PHRASE_MSG.templateBody);
+    if (tooLong(input.body, 2000)) return fail(PHRASE_MSG.templateBodyLong);
+    if (input.diary_template_id === undefined) {
+      const row: DiaryTemplate = {
+        diary_template_id: Math.max(0, ...db.diaryTemplates.map((t) => t.diary_template_id)) + 1,
+        record_type: input.record_type, template_name: name, body: input.body, is_deleted: false, updated_at: now(),
+      };
+      db.diaryTemplates.push(row);
+      log(user.account_id, '9', '1', 'm_diary_template', row.diary_template_id, null, null, templateLogValue(row));
+      return ok({ ...row });
+    }
+    const row = db.diaryTemplates.find((t) => t.diary_template_id === input.diary_template_id && !t.is_deleted);
+    if (!row || row.updated_at !== input.updated_at) return versionConflict(PHRASE_MSG.templateConflict);
+    const before = templateLogValue(row);
+    row.record_type = input.record_type;
+    row.template_name = name;
+    row.body = input.body;
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '2', 'm_diary_template', row.diary_template_id, null, before, templateLogValue(row));
+    return ok({ ...row });
+  },
+
+  /** 日誌の雛形を消す（論理削除）。これまでの日誌は変わらない。DELETE /api/diaries/templates/{id} */
+  async deleteDiaryTemplate(user: SessionUser, templateId: number): Promise<{ ok: true }> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    const row = db.diaryTemplates.find((t) => t.diary_template_id === templateId && !t.is_deleted);
+    if (!row) return versionConflict(PHRASE_MSG.templateConflict);
+    const before = templateLogValue(row);
+    row.is_deleted = true;
+    row.updated_at = laterVersion(row.updated_at);
+    log(user.account_id, '9', '4', 'm_diary_template', row.diary_template_id, null, before, null);
+    return ok({ ok: true });
+  },
+};
+
 export const api = guardProcedure({
   ...authApi, ...childApi, ...diaryApi, ...diaryApi2,
   ...chatApi, ...chatApi2, ...napApi, ...napApi2,
@@ -7582,6 +7720,7 @@ export const api = guardProcedure({
   ...contactFacilityApi,
   ...aiApi,
   ...settingsApi,
+  ...phraseSettingsApi,
   ...guardianApi,
   ...growthApi,
 });

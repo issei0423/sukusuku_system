@@ -136,6 +136,8 @@ export interface DiaryTemplate {
   template_name: string;
   body: string;
   is_deleted: boolean;
+  /** 版。設定画面で直すときに送り返す（詳細設計書「日誌の雛形」(4-10 (5))） */
+  updated_at: string;
 }
 
 /** チャンネル。未読件数と投稿可否を添える（図/画面詳細図.md 4-1） */
@@ -631,6 +633,8 @@ export interface Phrase {
   phrase_scope: '1' | '2' | '3' | '4';
   body: string;
   display_order: number;
+  /** 版。設定画面で直すときに送り返す（詳細設計書「定型文」(4-10 (4))） */
+  updated_at: string;
 }
 
 /** 他児の名前に当たった本文の位置（符号位置。詳細設計書「誤りの応答」(4-1 (3)) の matches） */

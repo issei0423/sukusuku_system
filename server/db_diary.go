@@ -48,6 +48,17 @@ func ensureInternalDiary(db *sql.DB) error {
 		}
 		log.Print("日誌の雛形から保護者への共有の既定を外しました")
 	}
+	// 雛形の版（updated_at）。設定画面で直すときに、ほかの管理者の変更を見つけるため（詳細設計書「日誌の雛形」(4-10 (5))）。
+	// 作り直したあとも含めて、列が無ければ足す（schema.sql と同じ定義）
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'm_diary_template'`).Scan(&ddl); err != nil {
+		return fmt.Errorf("m_diary_template を確かめられません: %w", err)
+	}
+	if !strings.Contains(ddl, "updated_at") {
+		if _, err := db.Exec(`ALTER TABLE m_diary_template ADD COLUMN updated_at TEXT NOT NULL DEFAULT '2026-04-01T09:00:00'`); err != nil {
+			return fmt.Errorf("m_diary_template に版の列を足せません: %w", err)
+		}
+		log.Print("日誌の雛形に版（updated_at）の列を足しました")
+	}
 
 	// 取り消した職員は空（システムの移し）。すでに取り消したものは触らない
 	res, err := db.Exec(`UPDATE t_chat_message SET is_deleted = 1, deleted_at = ?, deleted_account_id = NULL
