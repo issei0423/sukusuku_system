@@ -1590,32 +1590,45 @@ test.describe('配布物', () => {
     await expect.soft(k.getByRole('main').getByRole('row').filter({ hasText: title }), 'ひまわり組の担任の一覧には出る').toBeVisible(SOFT);
   });
 
-  /* 典拠：要件定義書「配布物の掲載・取り下げ」(4-4 機能一覧)、基本設計書「配布物の掲載と閲覧」(4-7)、同「権限と利用可能機能」(6-1)、図/画面詳細図 (4-5) 項目2・6、図/インタフェース一覧「チャットツール」(1) */
-  test('03-041 配布物：一般は掲載・取り下げできない', async ({ page }) => {
+  /* 典拠：要件定義書「配布物の掲載・取り下げ」(4-4 機能一覧)、基本設計書「配布物の掲載と閲覧」(4-7)、同「権限と利用可能機能」(6-1)、図/画面詳細図 (4-5) 項目2・6、図/インタフェース一覧「チャットツール」(1)
+     Issue #436（2026-12-04 持ち主の判断）で規則が変わった：一般も園全体と自クラスに掲載でき、取り下げられるのは掲載した本人と管理者。
+     前は「一般は掲載・取り下げできない」だった */
+  test('03-041 配布物：一般の掲載と取り下げ（園全体・自クラスだけ。取り下げは本人と管理者）', async ({ page }) => {
     const target = H.sqlAll('SELECT handout_id FROM t_handout WHERE class_id IS NULL AND is_deleted = 0 ORDER BY handout_id LIMIT 1')[0];
-    expect(target, '前提：園全体向けの配布物がある').toBeTruthy();
+    expect(target, '前提：管理者が掲載した園全体向けの配布物がある').toBeTruthy();
     const id = Number(target?.handout_id);
     await login(page, 'staffSakura');
     await H.staffHandouts(page);
     const main = page.getByRole('main');
-    await expect.soft(main.getByRole('button', { name: '配布物を掲載する' }), '「配布物を掲載する」が無い').toHaveCount(0);
-    await expect.soft(main.getByRole('button', { name: '取り下げ' }), '「取り下げ」が無い').toHaveCount(0);
+    await expect.soft(main.getByRole('button', { name: '配布物を掲載する' }), '「配布物を掲載する」がある').toBeVisible(SOFT);
+    await expect.soft(main.getByRole('button', { name: '取り下げ' }), '管理者が掲載した行に「取り下げ」は無い').toHaveCount(0);
     await expect.soft(main.getByRole('button', { name: '開く' }).first(), '一覧と「開く」はある').toBeVisible(SOFT);
+    // 掲載の入力のあて先は、園全体と自分のクラスだけ
+    await main.getByRole('button', { name: '配布物を掲載する' }).click();
+    const d = page.getByRole('dialog').last();
+    const options = await d.getByRole('combobox', { name: /^対象(\s|$)/ }).evaluate((el) => Array.from((el as HTMLSelectElement).options).map((o) => o.textContent));
+    expect.soft(options, '対象は園全体とさくら組だけ').toEqual(['園全体', 'さくら組']);
     await evidence(page, '03-041');
-    const r1 = await page.evaluate(async () => {
-      const form = new FormData();
-      form.append('handout_type', '1');
-      form.append('title', '受入テスト 03-041');
-      form.append('target_month', '2026-10');
-      form.append('file', new Blob(['%PDF-1.4'], { type: 'application/pdf' }), 'ukeire03-041.pdf');
-      const res = await fetch('/api/handouts', { method: 'POST', body: form, credentials: 'same-origin' });
-      return res.status;
+    await d.getByRole('button', { name: 'やめる' }).click();
+
+    const body = (title: string, classId: number | null) => ({
+      handout_type: '1', title, target_month: '2026-10', class_id: classId,
+      file_name: 'ukeire03-041.pdf', file_type: 'application/pdf', file_size: 1000,
     });
-    expect.soft(r1, '一般が掲載する API は 403').toBe(403);
-    expect.soft(H.handoutCount('受入テスト 03-041'), '掲載されない').toBe(0);
+    const own = await H.api(page, 'POST', '/api/handouts', body('受入テスト 03-041 自クラス', 1));
+    expect.soft(own.status, '一般が自クラス向けに掲載する API は 200').toBe(200);
+    expect.soft(H.handoutCount('受入テスト 03-041 自クラス'), '掲載される').toBe(1);
+    const other = await H.api(page, 'POST', '/api/handouts', body('受入テスト 03-041 他クラス', 2));
+    expect.soft(other.status, '一般が他クラス向けに掲載する API は 403').toBe(403);
+    expect.soft(H.handoutCount('受入テスト 03-041 他クラス'), '他クラス向けは掲載されない').toBe(0);
     const r2 = await H.api(page, 'POST', `/api/handouts/${id}/withdraw`, {});
-    expect.soft(r2.status, '一般が取り下げる API は 403').toBe(403);
+    expect.soft(r2.status, '一般が管理者の掲載を取り下げる API は 403').toBe(403);
     expect.soft(H.sqlCount('SELECT COUNT(*) AS n FROM t_handout WHERE handout_id = ? AND is_deleted = 0', id), '取り下げられない').toBe(1);
+    // 掲載した本人は取り下げられる
+    const ownId = Number((own.json as { handout_id?: number } | null)?.handout_id);
+    const r3 = await H.api(page, 'POST', `/api/handouts/${ownId}/withdraw`, {});
+    expect.soft(r3.status, '掲載した本人が取り下げる API は 200').toBe(200);
+    expect.soft(H.handoutCount('受入テスト 03-041 自クラス'), '取り下げられる').toBe(0);
   });
 
   /* 典拠：要件定義書「配布物の掲載と閲覧」(4-4)、同「誤送信が発生した場合の扱い」(4-4)、基本設計書「配布物の掲載と閲覧」(4-7)、同「誤送信への対応」(4-7)、図/画面詳細図 (4-5) 項目6、同 (4-4) 注記 */
