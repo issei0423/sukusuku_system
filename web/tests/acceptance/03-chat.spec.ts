@@ -96,7 +96,9 @@ async function editorWith(page: Page, value: string): Promise<Locator> {
 /** 確認のダイアログが出たら、肯定のボタンを押す（保護者の取消など、ダイアログの有無が設計で決まっていないところ） */
 async function confirmIfAsked(page: Page, name: RegExp) {
   const d = page.getByRole('dialog').last();
-  if (await d.isVisible({ timeout: 2_000 }).catch(() => false)) await d.getByRole('button', { name }).last().click();
+  // isVisible は待たない（timeout を渡しても効かない）ので、waitFor で2秒まで待つ
+  const asked = await d.waitFor({ state: 'visible', timeout: 2_000 }).then(() => true, () => false);
+  if (asked) await d.getByRole('button', { name }).last().click();
 }
 
 async function status(res: Promise<import('@playwright/test').APIResponse>): Promise<{ status: number; text: string }> {

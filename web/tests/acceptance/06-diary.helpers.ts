@@ -583,6 +583,8 @@ export const pendingRow = (page: Page, id: number) => mainOf(page).getByRole('ro
 export async function gotoPending(page: Page) {
   await page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: '承認待ち' }).click();
   await expect(page.getByRole('heading', { name: '承認待ち', level: 1 })).toBeVisible();
+  // 見出しは読み込み中から出ている。一覧の表（無ければ「ありません」）が出るまで待つ（表の列を見て分かれるケースが、読み込み前に見ないように）
+  await expect(mainOf(page).getByRole('table').or(mainOf(page).getByText('承認待ちの日誌はありません。')).first()).toBeVisible();
 }
 
 export async function openApproval(page: Page, id: number) {

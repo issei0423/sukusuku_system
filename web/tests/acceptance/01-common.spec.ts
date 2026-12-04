@@ -1602,6 +1602,12 @@ test.describe('サーバD（専用：待機時間）', () => {
   type Seen = { atTop: boolean; shot: string };
 
   async function seen(p: Page, check: () => Promise<boolean>): Promise<Seen> {
+    // 開き直した直後は、まだ何も描かれていないことがある。ログイン画面か、ログインしている画面のどちらかが出るまで待ってから見る
+    // （描く前に見ると、ログアウトしていないのに「ログイン画面が出ない」、ログアウトしたのに「ログインしている画面が出ていない」と読む）
+    await p.getByLabel('ログインID', { exact: true })
+      .or(p.getByRole('heading', { name: 'ダッシュボード', level: 1 }))
+      .or(p.getByRole('region', { name: /さんのきょう/ }))
+      .first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined); // どちらも出ないなら、そのまま見る
     const atTop = await check();
     const shot = (await p.screenshot()).toString('base64');
     return { atTop, shot };

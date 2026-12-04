@@ -571,7 +571,9 @@ test.describe('日誌の作成から承認まで', () => {
     if (await withdraw.isVisible().catch(() => false)) {
       await withdraw.click();
       const dialog = page.getByRole('dialog');
-      if (await dialog.isVisible({ timeout: 3000 }).catch(() => false)) await dialog.getByRole('button', { name: '取り下げる' }).click();
+      // isVisible は待たない（timeout を渡しても効かない）ので、waitFor で3秒まで待つ
+      const asked = await dialog.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false);
+      if (asked) await dialog.getByRole('button', { name: '取り下げる' }).click();
       await expect.soft(page.getByText('すでに承認または差し戻しされたため、取り下げられません。').first(), '取り下げの不可の文').toBeVisible();
     } else {
       note('差し戻しの知らせで画面が先に読み直され、「申請を取り下げる」が消えていた（押す前に差し戻しになった）');

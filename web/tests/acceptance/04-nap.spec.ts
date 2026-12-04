@@ -105,6 +105,8 @@ async function expectNoJudgment(target: Locator, what: string, allow: string[] =
 
 /** 画面に出ている園児の行の名前（並びの順） */
 async function rowNames(page: Page): Promise<string[]> {
+  // 園児の行は、実施の開始・終了のボタンより遅れて読み込まれる。1行目が出るまで待ってから読む（待たずに読むと空になる）
+  await page.getByRole('region', { name: /の午睡チェック$/ }).first().waitFor({ state: 'visible', timeout: 15_000 });
   const labels = await page.getByRole('region', { name: /の午睡チェック$/ }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
   return labels.map((l) => l.replace(/の午睡チェック$/, ''));
 }
@@ -502,6 +504,7 @@ test.describe('午睡チェック画面：5分ごとの確認', () => {
     test.setTimeout(5 * 60_000);
     await login(page, 'staffSakura');
     const t0 = await freshSession(page);
+    await expect(napRow(page, '西田 太郎')).toBeVisible(); // 行が読み込まれてから欄を探す
     const input = napRow(page, '西田 太郎').getByLabel(/チェックした時刻/);
     test.skip((await input.count()) === 0, notImplemented('午睡チェック画面の行に「チェックした時刻」の欄が無い'));
     await page.waitForTimeout(185_000);
@@ -1025,7 +1028,9 @@ test.describe('午睡チェック画面：終了・担当交代・ログアウ�
     await endIfRunning(page);
     await page.getByRole('banner').getByRole('button', { name: 'ログアウト' }).click();
     const ok = page.getByRole('dialog').getByRole('button', { name: /ログアウト/ });
-    if (await ok.isVisible().catch(() => false)) await ok.click();
+    // 確認は、ログアウトを押してから少し遅れて出ることがある。ログイン画面か確認のどちらかが出るまで待つ
+    await expect(ok.or(page.getByLabel('ログインID', { exact: true }))).toBeVisible();
+    if (await ok.isVisible()) await ok.click();
     await expect(page.getByLabel('ログインID', { exact: true }), '終了のあとはログアウトできる').toBeVisible();
     await login(page, 'admin');
     await openNap(page);
@@ -1237,6 +1242,7 @@ test.describe('異常時記録画面', () => {
     await page.goto('/staff/nap/abnormal');
     await recordAbnormal(page, '村田 美咲', '受入テスト 04-032 状況1', '受入テスト 04-032 対応1');
     const row = abnormalRow(page, '受入テスト 04-032 状況1');
+    await expect(row.first()).toBeVisible(); // 記録の一覧の行が出てから、行の中の口を探す
     const add = row.getByRole('button', { name: /保護者への連絡|連絡/ });
     // 記録のあとから保護者への連絡を足すことは実装対象の外（照合 T14 の V40。T15b）。口があれば確かめ、無ければ備考に残す
     if ((await add.count()) === 0) outOfScope(`1件目（あとから「した」・日時・電話・母（勤務先）を足す）は確かめていない：${OUT_NOTICE_LATER}`);
@@ -1866,6 +1872,7 @@ test.describe('午睡記録検索画面', () => {
     await openSearch(page);
     await searchBy(page, { child: '西田 太郎' });
     const line = page.getByRole('main').getByRole('row').filter({ hasText: '西田 太郎' }).filter({ hasText: dbHM(rec0.checked_at) }).filter({ hasText: '仰向け' }).first();
+    await expect(line).toBeVisible(); // 検索の結果の行が出てから、行の中の「修正」を探す
     const fixBtn = line.getByRole('button', { name: /修正/ });
     test.skip((await fixBtn.count()) === 0, notImplemented('午睡記録検索画面の行に「修正」が無い'));
     await fixBtn.click();
@@ -1915,6 +1922,7 @@ test.describe('午睡記録検索画面', () => {
     const t = recordsOf('西田 太郎').at(-1)!;
     const m = recordsOf('村田 美咲').at(-1)!;
     const lineOf = (p: Page, child: string, hhmm: string) => p.getByRole('main').getByRole('row').filter({ hasText: child }).filter({ hasText: hhmm }).first();
+    await expect(lineOf(page, '西田 太郎', dbHM(t.checked_at))).toBeVisible(); // 検索の結果が出てから「修正」を探す
     const anyFix = main.getByRole('button', { name: /修正/ });
     test.skip((await anyFix.count()) === 0, notImplemented('午睡記録検索画面の行に「修正」が無い'));
     await expect.soft(lineOf(page, '西田 太郎', dbHM(t.checked_at)).getByRole('button', { name: /修正/ }), '太郎のきょうの行には「修正」').toBeVisible();
@@ -1957,7 +1965,9 @@ test.describe('午睡記録検索画面', () => {
     await openSearch(page);
     await searchBy(page, { child: '西田 太郎' });
     const rec0 = recordsOf('西田 太郎').at(-1)!;
-    const fixBtn = page.getByRole('main').getByRole('row').filter({ hasText: dbHM(rec0.checked_at) }).filter({ hasText: '仰向け' }).first().getByRole('button', { name: /修正/ });
+    const fixLine = page.getByRole('main').getByRole('row').filter({ hasText: dbHM(rec0.checked_at) }).filter({ hasText: '仰向け' }).first();
+    await expect(fixLine).toBeVisible(); // 検索の結果の行が出てから「修正」を探す
+    const fixBtn = fixLine.getByRole('button', { name: /修正/ });
     if (await fixBtn.count()) {
       await fixBtn.click();
       const area = editArea(page);
@@ -2013,7 +2023,9 @@ test.describe('午睡記録検索画面', () => {
       const rec0 = recordsOf('西田 太郎').at(-1)!;
       await openSearch(page);
       await searchBy(page, { child: '西田 太郎' });
-      const fixBtn = page.getByRole('main').getByRole('row').filter({ hasText: dbHM(rec0.checked_at) }).filter({ hasText: '仰向け' }).first().getByRole('button', { name: /修正/ });
+      const fixLine = page.getByRole('main').getByRole('row').filter({ hasText: dbHM(rec0.checked_at) }).filter({ hasText: '仰向け' }).first();
+      await expect(fixLine).toBeVisible(); // 検索の結果の行が出てから「修正」を探す
+      const fixBtn = fixLine.getByRole('button', { name: /修正/ });
       test.skip((await fixBtn.count()) === 0, notImplemented('午睡記録検索画面の行に「修正」が無い'));
       await fixBtn.click();
       const area = editArea(page);
