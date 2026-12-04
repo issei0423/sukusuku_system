@@ -5894,7 +5894,8 @@ function idleDeadlineOf(u: SessionUser, s: IdleSession): { deadlineMs: number; n
  * server/session.go の idleLimit と同じ
  */
 function idleLimitMinutes(): number {
-  return settingNumber('ui.auto_logout_minutes', 0);
+  // 負の値も 0 と同じに「行わない」と扱う（server/session.go の idleLimit と同じ）
+  return Math.max(0, settingNumber('ui.auto_logout_minutes', 0));
 }
 
 /** 切れていれば切れた印を付ける。ちょうどの時刻まではまだ使える（server/session.go の sessionAccount と同じ） */

@@ -242,9 +242,15 @@ func (a *app) sessionAccount(r *http.Request) (int64, bool) {
 
 // idleLimit は、自動ログアウトまでの無操作の時間（ui.auto_logout_minutes）。0 以下は「自動ログアウトをしない」（既定）。
 // 典拠：基本設計書「ログイン」(4-3)・設定マスタ ui.auto_logout_minutes、Issue #434（2026-12-04 持ち主の判断）。
-// 共用のタブレットは子どもの手の届かない所に置く運用を前提とし、園が使いたいときだけ分を入れる
+// 共用のタブレットは子どもの手の届かない所に置く運用を前提とし、園が使いたいときだけ分を入れる。
+// 負の値（設定画面は 0 または 5〜120 しか通さないが、データベースを直接書き換えた場合など）も 0 と同じに「行わない」と扱う。
+// 負の時間で数えると、最後の操作の前に期限が来て、操作のたびに切れてしまうため
 func (a *app) idleLimit() time.Duration {
-	return time.Duration(a.settingInt("ui.auto_logout_minutes", 0)) * time.Minute
+	minutes := a.settingInt("ui.auto_logout_minutes", 0)
+	if minutes < 0 {
+		return 0
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
 /*

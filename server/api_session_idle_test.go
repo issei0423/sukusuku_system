@@ -306,6 +306,19 @@ func TestSessionStatusKeepsNapExemptWhenAutoLogoutIsOff(t *testing.T) {
 	}
 }
 
+// データベースに負の値が入っていても、0 と同じに切らない（session.go の idleLimit）
+func TestStaffAutoLogoutNegativeMeansOff(t *testing.T) {
+	a, h := newTestApp(t)
+	clock := useFakeClock(a, idleTestStart())
+	setAutoLogoutMinutes(t, a, -1)
+	c := login(t, h, "kubota@hoiku.example.jp", "pass1234", "staff")
+	clock.advance(2 * time.Hour)
+	expectGet(t, h, c, "/api/me", true, http.StatusOK)
+	if st := getSessionStatus(t, h, c); st.AutoLogout || st.ExpiresAt != nil {
+		t.Fatalf("設定 -1 の期限 = %+v, want 自動ログアウトなし", st)
+	}
+}
+
 func TestStaffAutoLogoutZeroMeansOff(t *testing.T) {
 	a, h := newTestApp(t)
 	clock := useFakeClock(a, idleTestStart())

@@ -88,6 +88,16 @@ describe('自動ログアウトは既定では行わない（Issue #434。2026-1
     }
   });
 
+  it('設定が負の値でも、0 と同じに切らず期限を返さない', async () => {
+    setAutoLogoutMinutes(-1);
+    setClock('18:00');
+    await api.login(teacher.email, 'pass1234', 'staff');
+    setClock('22:00');
+    expect(await api.sessionStatus(teacher)).toEqual({
+      auto_logout: false, nap_exempt: false, expires_at: null, remaining_seconds: null,
+    });
+  });
+
   it('設定に分を入れると、その分で切れる。0 に戻すと、ログイン中にもその場で切るのをやめる', async () => {
     setAutoLogoutMinutes(10);
     setClock('18:00');
