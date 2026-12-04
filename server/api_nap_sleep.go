@@ -26,8 +26,9 @@ func (a *app) napSleepTarget(w http.ResponseWriter, u *SessionUser, sessionID in
 	}
 	var enrolled int
 	a.db.QueryRow(`SELECT COUNT(*) FROM t_class_child WHERE class_id = ? AND child_id = ?`, classID, childID).Scan(&enrolled)
-	// フリーの職員は読めるが書けない（contactAccess の Write）。クラスを扱えない職員も同じ
-	if !a.canUseClass(u, classID) || enrolled == 0 || !a.contactAccess(u, childID).Write {
+	// 担任は自クラスの園児だけ、フリーは全クラスの在籍中の園児（canUseNapClass・canWriteNapSleep。GitHub Issue #437）。
+	// クラスを扱えない職員は書けない
+	if !a.canUseNapClass(u, classID) || enrolled == 0 || !a.canWriteNapSleep(u, childID) {
 		writeForbidden(w, msgContactForbidden)
 		return 0, false
 	}

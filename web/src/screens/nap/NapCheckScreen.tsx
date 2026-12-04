@@ -147,8 +147,11 @@ export default function NapCheckScreen() {
     focusAfter(pressed, () => startButton.current);
   };
 
-  // 担当クラスの無い一般（フリー）は閲覧のみ。記録の操作は出さない（基本設計書「権限と利用可能機能」(6-1) ※1）
-  const readOnly = user!.role === '2' && !user!.class_id;
+  /*
+   * 担当クラスの無い一般（フリー）は、どのクラスの午睡チェックでも開始・記録ができる（Issue #437、2026-12-04 持ち主の判断。
+   * 以前は閲覧のみ）。複数のクラスを順に見て回るため、実施中もクラスを選ぶ欄を出したままにする
+   */
+  const isFree = user!.role === '2' && !user!.class_id;
   const allRows = state.data ?? [];
   // 「きょうは対象外」の子は、タイマーと未記録の数から外す（詳細設計書「タイマー」(2-4 (3))）
   const rows = allRows.filter((r) => !r.exclusion);
@@ -225,7 +228,7 @@ export default function NapCheckScreen() {
   }
 
   // 選べるクラスが無い（クラスを持たない管理者など）。ほかのクラスの実施を表示しない。
-  // 担当クラスの無い一般（フリー）は全クラスを選べ、閲覧のみ（GitHub Issue #127・#279）
+  // 担当クラスの無い一般（フリー）は全クラスを選べ、開始・記録もできる（GitHub Issue #127・#279・#437）
   if (classesForUser.length === 0) {
     return (
       <div className="care-page nap-page">
@@ -251,7 +254,7 @@ export default function NapCheckScreen() {
         <div className="nap-title">
           <div className="nap-title-line">
             <h1>午睡チェック</h1>
-            {s ? (
+            {s && !isFree ? (
               <>
                 {/* 実施中は select をやめて文字だけにしたので、読み上げに「クラス」のラベルを残す */}
                 <span className="sr-only">クラス：</span>
@@ -283,7 +286,7 @@ export default function NapCheckScreen() {
             実施中の画面から離れる操作を誘わないため（図/画面遷移図.md「午睡チェック」(5)）
           */}
           <Link className="btn btn-sm" to="/staff/nap/search">記録を検索</Link>
-          {s && !readOnly && (
+          {s && (
             <div ref={sessionHead} className="nap-session-actions">
               <Link className="btn" to="/staff/nap/abnormal">異常を記録する</Link>
               {/* 園児の行をまだ読んでいない（開いた直後）ときは、記録の残りが分からないので、確かめの窓を出してから終える */}
@@ -307,9 +310,6 @@ export default function NapCheckScreen() {
             : <Empty text={endedSession?.ended_at
               ? `きょうの午睡チェックは ${formatHM(endedSession.ended_at)} に終了しました。`
               : '午睡チェックはまだ開始していません。'} />}
-          {readOnly ? (
-            <div className="muted" style={{ marginTop: 12 }}>全クラスを閲覧のみで見られます。午睡チェックの開始・記録はできません。</div>
-          ) : (<>
           <div className="row-end">
             <button ref={startButton} className="btn-primary" onClick={start} disabled={starting} aria-busy={starting}><StartIcon />午睡チェックを開始する</button>
           </div>
@@ -317,7 +317,6 @@ export default function NapCheckScreen() {
             開始すると、この画面は開いたままの運用になります。実施中は自動ログアウトの対象外です。
             {/* 実施中は自動ログアウトの対象外（基本設計書「画面遷移」(3-4)） */}
           </div>
-          </>)}
         </section>
 
         {/*
@@ -326,7 +325,7 @@ export default function NapCheckScreen() {
         */}
         {state.error && <ErrorBox text={state.error} />}
         <div className="nap-grid">
-          {allRows.map((r) => <NapClosedRow key={r.child.child_id} row={r} canStart={!readOnly} />)}
+          {allRows.map((r) => <NapClosedRow key={r.child.child_id} row={r} />)}
         </div>
       </>)}
 
@@ -350,7 +349,7 @@ export default function NapCheckScreen() {
             {allRows.map((r) => (
               <NapRecordRow key={r.child.child_id} row={r} sessionId={s.nap_session_id}
                 due={isDue(r.latest?.checked_at ?? null)} abnormal={abnormalAt.get(r.child.child_id) ?? null}
-                onSaved={() => setTick((n) => n + 1)} readOnly={readOnly} />
+                onSaved={() => setTick((n) => n + 1)} />
             ))}
           </div>
         </>
@@ -488,10 +487,8 @@ function NapTimer({ startedAt, intervalMinutes, rows, nowMs, ready }: {
 }
 
 /** 園児の行から直接記録する。選択肢に前回値を入れず、毎回の目視確認を促す。 */
-function NapRecordRow({ row, sessionId, due, abnormal, onSaved, readOnly }: {
+function NapRecordRow({ row, sessionId, due, abnormal, onSaved }: {
   row: NapChildState; sessionId: number; due: boolean; abnormal: { found: string; recorded: string } | null; onSaved: () => void;
-  /** 閲覧のみ（担当クラスの無い一般＝フリー）。記録の操作を出さない */
-  readOnly?: boolean;
 }) {
   const { user } = useSession();
   const [position, setPosition] = useState<BodyPosition | null>(null);
@@ -605,7 +602,7 @@ function NapRecordRow({ row, sessionId, due, abnormal, onSaved, readOnly }: {
     && !(abnormal && abnormal.recorded.slice(0, 16) >= latest.checked_at.slice(0, 16));
 
   return (
-    <section ref={rowRef} className={`nap-card nap-record-row${!excluded && due ? ' is-due' : ''}${abnormal ? ' has-abnormal' : ''}${excluded ? ' is-excluded' : ''}${!readOnly && needsSleepTemp ? ' needs-temperature' : ''}`}
+    <section ref={rowRef} className={`nap-card nap-record-row${!excluded && due ? ' is-due' : ''}${abnormal ? ' has-abnormal' : ''}${excluded ? ' is-excluded' : ''}${needsSleepTemp ? ' needs-temperature' : ''}`}
       aria-label={`${name}の午睡チェック`}>
       {/*
         1人の箱は 2〜3 段にする：1段目に名前の行と「ねた・おきた」、2段目に体位・呼吸・顔色と、右端に体温・「記録する」。
@@ -640,9 +637,9 @@ function NapRecordRow({ row, sessionId, due, abnormal, onSaved, readOnly }: {
         {abnormal && <span className="tag tag-alert">異常時の記録あり {formatHM(abnormal.found)}</span>}
       </div>
       {/* ねた・おきた（保護者に届く）。5分ごとの確認と同じ箱の、名前の行の右に置く */}
-      {!readOnly && <SleepControls row={row} sessionId={sessionId} onSaved={onSaved} />}
+      <SleepControls row={row} sessionId={sessionId} onSaved={onSaved} />
       </div>
-      {!readOnly && (<>
+      <>
 
       {needsAbnormal && latest && (
         <div className="row">
@@ -722,7 +719,7 @@ function NapRecordRow({ row, sessionId, due, abnormal, onSaved, readOnly }: {
           if (needsSleepTemp) void saveSleepTemp(value);
           else setTemperature(value);
         }} />}
-      </>)}
+      </>
     </section>
   );
 }
@@ -731,10 +728,10 @@ function NapRecordRow({ row, sessionId, due, abnormal, onSaved, readOnly }: {
  * 実施が無いときの園児の行（詳細設計書「行の状態ごとの表示」(2-4 (2)) の「実施の前」「実施の後」）。押せるものは置かない。
  * 実施の後は、その日に最後に終えた実施の状態だけを出す（「午睡の園児」(3-4)：おきたの無いまま終わった組は
  * 「13:05 ねた（おきたが未記録）」。おきたは推測で入れない）。直すのは連絡帳（園児）画面（3-5）。
- * 開始すれば押せるようになることを、各行に「午睡チェックを開始すると押せます」で示す（閲覧のみの職員には出さない）。
+ * 開始すれば押せるようになることを、各行に「午睡チェックを開始すると押せます」で示す。
  * 【仮置き】実施の後の行にも、新しく開始できることを同じ文で添える（設計に【仮置き】で入った。docs の詳細設計書 第1.11版 (2-4 (2))。web/仮置き値.md）
  */
-function NapClosedRow({ row, canStart }: { row: NapChildState; canStart: boolean }) {
+function NapClosedRow({ row }: { row: NapChildState }) {
   const name = row.child.child_name;
   const open = row.sleeps.find((x) => !x.woke_at) ?? null;
   const last = row.sleeps.at(-1) ?? null;
@@ -753,7 +750,7 @@ function NapClosedRow({ row, canStart }: { row: NapChildState; canStart: boolean
         </div>
         <div className="nap-sleep-controls">
           {sleepState && <span className="nap-sleep-state">{sleepState}</span>}
-          {canStart && <span className="muted">午睡チェックを開始すると押せます</span>}
+          <span className="muted">午睡チェックを開始すると押せます</span>
         </div>
       </div>
     </section>
