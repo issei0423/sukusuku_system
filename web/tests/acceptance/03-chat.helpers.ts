@@ -656,6 +656,8 @@ export async function fillGroup(page: Page, name: string, members: string[]) {
   const d = page.getByRole('dialog').last();
   await expect(d).toBeVisible();
   await d.getByRole('textbox', { name: /^グループ名/ }).fill(name);
+  // メンバーの候補は、画面が開いたあとに読み込まれる。出るまで待ってから探す（待たずに数えると、候補が無いものとして入れずに進んでしまう）
+  if (members.length > 0) await d.getByRole('checkbox').first().waitFor({ state: 'visible', timeout: 15_000 });
   for (const m of members) {
     const cb = d.getByRole('checkbox', { name: new RegExp(`^${esc(m)}`) });
     if ((await cb.count()) > 0) await cb.first().check();

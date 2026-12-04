@@ -115,6 +115,14 @@ async function goNav(page: Page, navName: string) {
   await expect(mainOf(page).getByRole('heading', { level: 1 })).toBeVisible();
 }
 
+/**
+ * 画面の読み込みが終わるまで待つ。見出しは読み込み中から出ているので、見出しだけでは足りない
+ * （読み込み中は「読み込んでいます…」が出ている）。部品の有無で分かれるケースが、読み込み前に数えないように使う
+ */
+async function loaded(page: Page) {
+  await expect(mainOf(page).getByText('読み込んでいます')).toHaveCount(0);
+}
+
 /** ログインして、職員メニューから画面を開く */
 async function openAs(page: Page, who: 'admin' | 'admin2' | 'staffSakura' | 'staffHimawari', navName: string) {
   await login(page, who);
@@ -230,6 +238,7 @@ function otherSettingField(page: Page, label: RegExp): Locator {
 async function openSettings(page: Page) {
   await goNav(page, '設定');
   await expect(mainOf(page).getByRole('heading', { name: '設定', level: 1 })).toBeVisible();
+  await loaded(page);
 }
 
 /** 設定の値（m_setting） */
@@ -630,6 +639,9 @@ test.describe('園児一覧画面・園児情報入力画面（サーバA）', (
     await page.reload();
     await page.goBack().catch(() => undefined);
     const again = mainOf(page).getByRole('button', { name: '登録する' });
+    // 戻った先の画面が描かれてから、「登録する」があるかを見る（描く前に見ると、押し直さずに進んでしまう）
+    await expect(mainOf(page).getByRole('heading', { level: 1 })).toBeVisible();
+    await loaded(page);
     if (await again.isVisible().catch(() => false)) await again.click().catch(() => undefined);
     await page.waitForTimeout(1_000);
     const ids = sqlAll('SELECT child_id FROM m_child WHERE child_name = ? AND is_deleted = 0', '受入 07-011').map((r) => String(r.child_id));
@@ -714,6 +726,8 @@ test.describe('園児情報入力画面の入力チェック（サーバA）', (
     const f = childForm(page);
     const typed = await f.name.inputValue();
     await f.toConfirm.click();
+    // 園児IDの重複を問い合わせてから、確認画面か誤りの文のどちらかが出る。出るまで待ってから見る
+    await expect(mainOf(page).getByRole('alert').or(mainOf(page).getByRole('button', { name: '登録する' })).first()).toBeVisible();
     const onConfirm = (await mainOf(page).getByRole('button', { name: '登録する' }).count()) > 0;
     const msg = (await mainOf(page).getByRole('alert').allInnerTexts()).join(' ');
     expect.soft(onConfirm, '確認へ進めない').toBe(false);
@@ -743,6 +757,8 @@ test.describe('園児情報入力画面の入力チェック（サーバA）', (
     await f.nickname.fill(`07-I003${'あ'.repeat(14)}`); // 21文字
     const typed = await f.nickname.inputValue();
     await f.toConfirm.click();
+    // 園児IDの重複を問い合わせてから、確認画面か誤りの文のどちらかが出る。出るまで待ってから見る
+    await expect(mainOf(page).getByRole('alert').or(mainOf(page).getByRole('button', { name: '登録する' })).first()).toBeVisible();
     const onConfirm = (await mainOf(page).getByRole('button', { name: '登録する' }).count()) > 0;
     const msg = (await mainOf(page).getByRole('alert').allInnerTexts()).join(' ');
     expect.soft(typed.length <= 20 || (!onConfirm && msg.includes('呼び名は20文字以内で入力してください。')), `21文字目を打てないか、文（打てた長さ ${typed.length}、確認へ進んだ ${onConfirm}、文「${msg}」）`).toBe(true);
@@ -1117,6 +1133,7 @@ const FISCAL_SKIP = `まず回した：年度更新画面に「更新内容を�
 
 async function openFiscal(page: Page): Promise<boolean> {
   await openAs(page, 'admin', '年度更新');
+  await loaded(page);
   const preview = mainOf(page).getByRole('button', { name: /更新内容を確認する/ });
   return (await preview.count()) > 0;
 }
@@ -2151,6 +2168,7 @@ test.describe('設定画面（サーバB）', () => {
     }
     expect(settingValue('ai.enabled'), '前提：AI が有効').toBe('1');
     await goNav(page, '保護者アカウント');
+    await loaded(page);
     const box = mainOf(page).getByRole('checkbox', { name: /AI の下書きを使わない/ });
     test.skip((await box.count()) === 0, `まず回した：AI を有効にした（07-060）あとも、保護者アカウント管理画面に「AI の下書きを使わない」が無い。${OUT_NEXT}（「次の版で詳しくする経路」(4-11)）`);
     await evidence(page, '07-049');
