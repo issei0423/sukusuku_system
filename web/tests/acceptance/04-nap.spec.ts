@@ -301,6 +301,8 @@ test.describe('午睡チェック画面：開始と出し分け', () => {
     // 前提【フリー】：担当クラスの無い一般の職員を発行し、初回ログインを済ませる
     await login(page, 'admin');
     await page.goto('/staff/admin/staff-accounts');
+    // 一覧が読み込まれてから開く（先に開くと、職員IDの初期値が空のまま「発行する」が押せない。画面は一覧の読み込み後に職員IDを入れる）
+    await expect(page.getByRole('main').getByRole('row').filter({ hasText: '鈴木 浩之' }).first()).toBeVisible();
     await page.getByRole('button', { name: /アカウントを発行/ }).click();
     const dialog = page.getByRole('dialog', { name: /職員アカウントの発行/ });
     await dialog.getByRole('textbox', { name: /氏名/ }).fill('受入テスト フリー');
@@ -1114,7 +1116,10 @@ test.describe('午睡チェック画面：つながり・時刻', () => {
   /* 典拠：要件定義書「品質要求一覧」(7-1 No.8)・「記録時刻の扱いと改ざん防止」(4-5)、基本設計書「時刻と日付の扱い」(4-2)・「日付と時刻の扱い」(6-3)、図/画面詳細図「全画面に共通する規定」(0-2) の時刻・「午睡チェック画面」(5-1) 項目4 */
   test('04-028 記録の時刻はサーバの時刻', async ({ browser }) => {
     const w = await newWindow(browser, 'staff', { timezoneId: 'UTC' });
-    await w.page.clock.setSystemTime(new Date(Date.now() + 3 * 3600_000));
+    // 端末の時計を3時間ずらす。ずらした先が日本時間で別の日になると、画面が「当日のぶんだけ開始できます」と止めるため、
+    // 日本時間で21時以降に回すときは過去へずらす（ずらす向きだけの手当て。確かめる内容は変えない）
+    const jstHour = (new Date(Date.now() + 9 * 3600_000).getUTCHours());
+    await w.page.clock.setSystemTime(new Date(Date.now() + (jstHour >= 21 ? -3 : 3) * 3600_000));
     await login(w.page, 'admin');
     const t0 = await freshSession(w.page, 'もも組');
     const child = (await rowNames(w.page))[0];
@@ -1988,7 +1993,10 @@ test.describe('午睡記録検索画面', () => {
     const text = readFileSync(path!, 'utf8').replace(/^﻿/, '');
     const lines = text.split(/\r?\n/);
     expect.soft(text, 'チェックした時刻と保存時刻の両方').toMatch(/チェック.*時刻[\s\S]*保存時刻|保存時刻[\s\S]*チェック.*時刻/);
-    const taroCheck = lines.find((l) => l.includes('西田 太郎') && l.includes(dbHM(rec0.checked_at)) && /左向き|仰向け/.test(l));
+    // 時刻（時:分）だけで探すと、デモデータの行の保存時刻（13:20:30 の「20:30」など）と重なる時刻に回したとき、別の行を拾う。
+    // 日時の全体（DB の値）で探し、CSV の書式が違って見つからないときだけ時:分で探す
+    const isTaro = (l: string) => l.includes('西田 太郎') && /左向き|仰向け/.test(l);
+    const taroCheck = lines.find((l) => isTaro(l) && l.includes(rec0.checked_at)) ?? lines.find((l) => isTaro(l) && l.includes(dbHM(rec0.checked_at)));
     expect.soft(taroCheck, '太郎の確認の行').toBeTruthy();
     expect.soft(taroCheck ?? '', '直した行に「修正あり」').toContain('修正あり');
     expect.soft(taroCheck ?? '', '記録した職員').toContain('鈴木 浩之');
