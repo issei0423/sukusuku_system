@@ -14,7 +14,7 @@ description: すくすくシステムのテスト仕様書（docs ブランチ�
 | テスト仕様書 兼 成績書 | docs ブランチ `テスト仕様書.md` | `git show origin/docs:テスト仕様書.md`。決まりは 1.2（方式）・1.8（期待は設計書から）・1.9（終了基準）・3.0（表の読み方） |
 | 設計書（期待する結果の典拠） | docs ブランチ `要件定義書.md`・`基本設計書.md`・`詳細設計書.md`・`図/画面詳細図.md` ほか | 仕様書 1.3 の一覧 |
 | 受け入れテスト | 本線 `web/tests/acceptance/<シート2桁>-<名前>.spec.ts` | 同じフォルダの `README.md`。共有ファイルは書き換えない（README の一覧） |
-| 関所 | `agent-harness/skills/test-spec/scripts/spec-gate.mjs` | 下の「関所」 |
+| 関所 | `.claude/skills/test-spec/scripts/spec-gate.mjs` | 下の「関所」 |
 
 ## 係とモデル
 
@@ -75,7 +75,7 @@ description: すくすくシステムのテスト仕様書（docs ブランチ�
 ```sh
 git -C <repo> fetch origin docs mockup-go-react
 git -C <repo> show origin/docs:テスト仕様書.md > <スクラッチパッド>/<点id>/spec.md
-node agent-harness/skills/test-spec/scripts/spec-gate.mjs --spec <…>/spec.md --web <本線の worktree>/web [--sheet 02] [--json]
+node .claude/skills/test-spec/scripts/spec-gate.mjs --spec <…>/spec.md --web <本線の worktree>/web [--sheet 02] [--json]
 ```
 
 - `--web` は `npm ci` 済みの `web/`。一覧は `playwright test --list` で取る（ビルドもサーバも要らない）。**spec を grep で数えない**：表で回すテスト（`test(\`${id} …\`)`）を数え落とす。2026-12-03 に 02・04 の33件を「足りない」と数え違えた
@@ -100,7 +100,7 @@ node agent-harness/skills/test-spec/scripts/spec-gate.mjs --spec <…>/spec.md -
 2026-12-03 に決めた方式：テストが終わり次第、テスト結果をまとめた資料の怪しい箇所を人間が目で見る。
 
 ```sh
-node agent-harness/skills/test-spec/scripts/review-page.mjs --results <worktree>/web/acceptance-report/results.json --spec <テスト仕様書.md>
+node .claude/skills/test-spec/scripts/review-page.mjs --results <worktree>/web/acceptance-report/results.json --spec <テスト仕様書.md>
 ```
 
 - `acceptance-report/review.html` ができる（証跡 `shots/` の隣。Git には入らない）。ブラウザで開く

@@ -99,10 +99,14 @@ cd web && npm run dev:mock                             # サーバを立てず�
 
 ## オーケストレーション（任意）
 
-大きな依頼を、指揮所と実行セッションに分けて回す道具が `agent-harness/orchestra/` にある。入れるかは1人ずつ決める。次の決まりは、worktree 直下に `.orchestra-task.md` があるとき（実行セッションのとき）だけ効く。
+大きな依頼を、指揮所と実行セッションに分けて回す道具が、`.claude/commands/orch-*.md`（Claude Code ではこのリポジトリで開けば `/orch-*` として効く）と `agent-harness/orchestra/`（ひな形と説明）にある。使うかは1人ずつ決める。次の決まりは、worktree 直下に `.orchestra-task.md` があるとき（実行セッションのとき）だけ効く。
 
 - 最初に `.orchestra-map.md` と `.orchestra-task.md` を読む。リポジトリ全体を調べ直さない。
 - カードの write に書かれたファイル以外は変えない。要るときは止めて、完了報告の「共通変更依頼」に書く。
 - 完了したら commit し、カード（`.orchestra-task.md`）の末尾に完了報告を書く。
 - ボードと他のカードは触らない。`.orchestra*` は commit しない。
-- 入れ方・コマンド・規約は `agent-harness/orchestra/README.md`。
+- コマンド・規約は `agent-harness/orchestra/README.md`。
+
+## テスト仕様書を扱うとき
+
+テスト仕様書（docs ブランチの `テスト仕様書.md`）と受け入れテスト（`web/tests/acceptance/`）を足す・直す・回す・確かめるときは、`.claude/skills/test-spec/SKILL.md` を読んで従う。Claude Code ではこのリポジトリで開けば `/test-spec` として効く。Codex など、スキルの仕組みが無いエージェントは、この SKILL.md を読む。

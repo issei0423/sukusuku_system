@@ -7,7 +7,7 @@
 ## 点 <id>（<A〜E>）
 
 - 係：<researcher | executor | verifier | tester>　モデル：<sonnet | haiku>
-- 最初に読む：`agent-harness/roles/<係>.md`、`agent-harness/skills/test-spec/SKILL.md` の「ケースの決まり」（E は読まなくてよい）
+- 最初に読む：`agent-harness/roles/<係>.md`、`.claude/skills/test-spec/SKILL.md` の「ケースの決まり」（E は読まなくてよい）
 
 ### 対象
 - シート：<02 連絡帳>
@@ -36,7 +36,7 @@
 - スクラッチパッド：`<スクラッチパッド>/<id>/`
 
 ### 終わりの条件
-- <機械で見られる形。例：`node agent-harness/skills/test-spec/scripts/spec-gate.mjs --spec <…> --list <…> --sheet 02` の外れに 02-I011・02-I028 が出ない>
+- <機械で見られる形。例：`node .claude/skills/test-spec/scripts/spec-gate.mjs --spec <…> --list <…> --sheet 02` の外れに 02-I011・02-I028 が出ない>
 
 ### 返す形
 ```
