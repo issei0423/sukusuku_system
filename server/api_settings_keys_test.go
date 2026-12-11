@@ -228,8 +228,15 @@ func TestSettingsTakeEffectAndLog(t *testing.T) {
 	if a.settingFloat("physical.height_min", 0) != 40.5 || a.settingFloat("physical.weight_min", 0) != 2.25 {
 		t.Error("小数の設定が読めない")
 	}
-	if w := a.rangeWarning(40.2, 2.1); w == nil || !strings.Contains(*w, "40.5〜140") || !strings.Contains(*w, "2.25〜40") {
-		t.Errorf("しきい値の注意が新しい値を使わない: %v", w)
+	// 範囲の注意は、新しいしきい値で判定する（文は設計のとおりで、しきい値は文に入れない。基本設計書「メッセージ一覧」(4-12)）
+	if w := a.rangeWarning(40.2, 2.5); w == nil || *w != "入力値が通常の範囲外です。測定値に誤りがないか確認してください。" {
+		t.Errorf("身長が新しい下限（40.5）を下回るのに注意が出ない: %v", w)
+	}
+	if w := a.rangeWarning(40.6, 2.1); w == nil {
+		t.Errorf("体重が新しい下限（2.25）を下回るのに注意が出ない")
+	}
+	if w := a.rangeWarning(40.6, 2.3); w != nil {
+		t.Errorf("新しい下限の内なのに注意が出る: %v", *w)
 	}
 	if got := a.settingList("contact.toilet_choices", ""); strings.Join(got, "|") != "おしっこ|うんち" {
 		t.Errorf("選択肢: %v", got)

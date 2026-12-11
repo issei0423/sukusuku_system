@@ -120,11 +120,12 @@ describe('身体測定', () => {
 
   it('未来日は登録できない', async () => {
     await expect(api.save(teacher, { child_id: 'C009', measured_on: '2099-01-01', height_cm: 80, weight_kg: 10 }))
-      .rejects.toThrow('未来日');
+      .rejects.toThrow('測定日に未来の日付は指定できません。');
   });
 
   it('範囲外の値は警告を返すが、登録自体は妨げない（判定ではないため）', async () => {
-    expect(api.rangeWarning(200, 10)).toContain('身長');
+    // 文は基本設計書「メッセージ一覧」(4-12) の身体測定の「範囲外」。しきい値は文に入れない
+    expect(api.rangeWarning(200, 10)).toBe('入力値が通常の範囲外です。測定値に誤りがないか確認してください。');
     expect(api.rangeWarning(80, 10)).toBeNull();
     const saved = await api.save(teacher, { child_id: 'C010', measured_on: '2026-09-01', height_cm: 200, weight_kg: 10 });
     expect(saved.height_cm).toBe(200);

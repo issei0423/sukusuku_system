@@ -190,7 +190,7 @@ run('Go サーバとの結合', () => {
   });
 
   it('範囲外の測定値には注意喚起を返す（登録は妨げない）', () => {
-    expect(http.api.rangeWarning(200, 10)).toContain('身長');
+    expect(http.api.rangeWarning(200, 10)).toBe('入力値が通常の範囲外です。測定値に誤りがないか確認してください。');
     expect(http.api.rangeWarning(80, 10)).toBeNull();
   });
 

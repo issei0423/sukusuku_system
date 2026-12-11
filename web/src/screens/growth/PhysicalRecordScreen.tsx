@@ -6,19 +6,24 @@
  * 園児を選ぶと右側だけが入れ替わる。確認画面を挟まず連続して入力できる。
  * 免責はグラフの直下に固定する。
  * PDF出力は管理者のみ。出力種別に既定値を置かず、毎回選ばせる。
+ * 過去の記録の行の「削除」も管理者のみ（server/api_physical.go の handleRemovePhysical）。
+ * 図/画面詳細図「身体記録画面」(6-4) 項目6・7・9・12・14・15、詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12)
  */
 import { useEffect, useRef, useState } from 'react';
 import { useAsync } from '../../hooks';
 import { onLive } from '../../live';
 import { useSession } from '../../session';
-import { api, selectableClasses, settingNumber, staffName } from '../../api/client';
+import { api, selectableClasses, settingNumber, settingText, staffName } from '../../api/client';
 import { Loading, ErrorBox, Empty, Field, Alert, Disclaimer, Modal, Radios } from '../../components/ui';
 import { ConfirmDialog, notify } from '../../components/feedback';
 import GrowthChart from '../../components/GrowthChart';
-import { formatAge, formatYM, formatYMD, today } from '../../api/util';
-import { SaveIcon, SelectedIcon, AddIcon, CloseIcon, PrintIcon, ConfirmIcon } from '../../components/icons';
+import { formatAge, formatYM, formatYMD, today, withinDecimals } from '../../api/util';
+import { MSG, TEXT } from '../../messages';
+import type { PhysicalRecord } from '../../api/types';
+import { SaveIcon, SelectedIcon, AddIcon, CloseIcon, PrintIcon, ConfirmIcon, DeleteIcon } from '../../components/icons';
 
-const DISCLAIMER = '本グラフは発育の判定・診断を行うものではありません。';
+// 免責の文は基本設計書「メッセージ一覧」(4-12) の免責表示（保護者の成長の記録画面と同じ。server/api_growth.go の growthDisclaimer）
+const DISCLAIMER = TEXT.growthDisclaimer;
 
 export default function PhysicalRecordScreen() {
   const { user } = useSession();
@@ -63,7 +68,11 @@ export default function PhysicalRecordScreen() {
   const [weight, setWeight] = useState('');
   const [warned, setWarned] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 身長・体重の入力の誤り（空・桁の超過）。登録を押したときに、入力欄の近くへ出す
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // 削除の確認を開いている過去の記録
+  const [deleting, setDeleting] = useState<PhysicalRecord | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [purpose, setPurpose] = useState<'internal' | 'guardian' | null>(null);
   // 開いている確認。範囲外の警告（warned）とは別に持ち、承諾も別に受け付ける
@@ -87,6 +96,7 @@ export default function PhysicalRecordScreen() {
     setWeight(existing ? String(existing.weight_kg) : '');
     setWarned(false);
     setError(null);
+    setFieldError(null);
   }
 
   const previous = recordRows.filter((r) => r.measured_on < measuredOn)[0] ?? null;
@@ -107,6 +117,18 @@ export default function PhysicalRecordScreen() {
    */
   const save = () => {
     if (!childId) return;
+    setError(null);
+    /*
+     * 身長・体重が空・桁の超過のときは、押せなくするのでなく、押したら欄の近くに文を出す
+     * （ナレッジ/決定事項.md 2026-12-11、基本設計書「入力項目の制約値とメッセージ一覧」(4-12) の身体測定）。
+     * 規則の本体はサーバ（server/api_physical.go の handleSavePhysical）とモック（api/mock.ts の save）にあり、ここは同じ文を先に出す
+     */
+    const invalid = !height || !weight ? MSG.physicalValueMissing
+      : !Number.isFinite(Number(height)) || !Number.isFinite(Number(weight)) ? MSG.physicalValueFormat
+        : !withinDecimals(Number(height), 1) || !withinDecimals(Number(weight), 2) ? MSG.physicalDigits
+          : null;
+    setFieldError(invalid);
+    if (invalid) return;
     // 範囲外は確認を求めるが、記録自体は妨げない
     if (warning && !warned) { setWarned(true); return; }
     if (sameDay) { setConfirming('overwrite'); return; }
@@ -124,9 +146,13 @@ export default function PhysicalRecordScreen() {
         child_id: childId, measured_on: measuredOn,
         height_cm: Number(height), weight_kg: Number(weight), ...approval,
       });
-      // 登録完了を表示する。上書きしたときは、上書きしたことが分かるようにする（同 (4-8) 処理内容 5）。
-      // 【仮置き】文言は設計が定めていない（web/仮置き値.md）
-      notify(`${child.child_name}の測定値を${approval.confirm_overwrite ? '上書きしました' : '登録しました'}`);
+      // 登録完了を表示する。登録の文は詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12)・「本書で足す文言」(4-1 (6)) の
+      // 「身体測定の登録」のとおり（届くとき「登録しました。保護者が見られる状態です。」、届かないとき「登録しました。」）。
+      // 上書きしたときは、上書きしたことが分かるようにする（基本設計書「身体測定の記録」(4-9) 処理内容 5）。
+      // 【仮置き】上書きの文は設計が定めていない（登録の文の「登録」を「上書き」に替えた。web/仮置き値.md）
+      notify(approval.confirm_overwrite
+        ? (reachesGuardian ? TEXT.physicalOverwrittenShared : TEXT.physicalOverwritten)
+        : (reachesGuardian ? TEXT.physicalRegisteredShared : TEXT.physicalRegistered));
       setTick((n) => n + 1);
       setWarned(false);
       // 連続入力を助けるため、未実施の次の園児へ自動で進む。待つあいだに選び直していたら、選んだままにする
@@ -150,6 +176,23 @@ export default function PhysicalRecordScreen() {
   };
 
   const historyLimit = settingNumber('paging.physical_history_count', 12);
+  // 共有範囲の「身体測定」の行（growth.share_physical）。共有しないときは、登録しても保護者の成長の記録に届かない
+  const reachesGuardian = settingText('growth.share_physical', '1') === '1';
+
+  // 過去の記録を削除する（管理者のみ）。論理削除で、保護者の成長の記録からも消える。操作ログはサーバ・モックが残す
+  const removeRecord = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      await api.remove(user!, deleting.physical_record_id);
+      setDeleting(null);
+      notify(TEXT.physicalRemoved);
+      setTick((n) => n + 1);
+    } catch (e) {
+      setDeleting(null);
+      setError((e as Error).message);
+    } finally { setBusy(false); }
+  };
 
   return (
     <div className="care-page physical-page">
@@ -226,7 +269,8 @@ export default function PhysicalRecordScreen() {
                     <div className="row">
                       <input type="number" step="0.1" value={height} style={{ maxWidth: 130 }}
                         aria-label="身長（cm）" aria-required="true"
-                        onChange={(e) => { setHeight(e.target.value); setWarned(false); }} />
+                        aria-invalid={fieldError ? true : undefined} aria-describedby={fieldError ? 'physical-field-error' : undefined}
+                        onChange={(e) => { setHeight(e.target.value); setWarned(false); setFieldError(null); }} />
                       <span>cm</span>
                       <span className="muted">前回 {previous ? previous.height_cm : '―'}</span>
                     </div>
@@ -235,12 +279,18 @@ export default function PhysicalRecordScreen() {
                     <div className="row">
                       <input type="number" step="0.01" value={weight} style={{ maxWidth: 130 }}
                         aria-label="体重（kg）" aria-required="true"
-                        onChange={(e) => { setWeight(e.target.value); setWarned(false); }} />
+                        aria-invalid={fieldError ? true : undefined} aria-describedby={fieldError ? 'physical-field-error' : undefined}
+                        onChange={(e) => { setWeight(e.target.value); setWarned(false); setFieldError(null); }} />
                       <span>kg</span>
                       <span className="muted">前回 {previous ? previous.weight_kg : '―'}</span>
                     </div>
                   </Field>
                 </div>
+
+                {/* 空・桁の超過は、入力欄の近くに出す（押せなくするだけにしない） */}
+                {fieldError && (
+                  <div id="physical-field-error" style={{ marginTop: 12 }}><Alert>{fieldError}</Alert></div>
+                )}
 
                 {/* 範囲外は注意喚起。もう一度押せば登録できる（判定ではないため） */}
                 {warning && (
@@ -252,9 +302,12 @@ export default function PhysicalRecordScreen() {
                   </div>
                 )}
 
+                {/* 登録の近くに、保護者へ届くかを書く（図/画面詳細図「身体記録画面」(6-4) 項目15） */}
+                <div className="muted" style={{ marginTop: 12 }}>
+                  {reachesGuardian ? TEXT.physicalReachesGuardian : TEXT.physicalNotReaching}
+                </div>
                 <div className="row-end" style={{ marginTop: 12 }}>
-                  <button className="btn-primary" onClick={save}
-                    disabled={busy || !height || !weight}>
+                  <button className="btn-primary" onClick={save} disabled={busy}>
                     <SaveIcon />{warning && warned ? 'このまま登録する' : '登録する'}
                   </button>
                 </div>
@@ -296,7 +349,8 @@ export default function PhysicalRecordScreen() {
                 {records.data && recordRows.length === 0 && <Empty text="記録はありません。" />}
                 {recordRows.length > 0 && (
                   <table className="list">
-                    <thead><tr><th scope="col">測定日</th><th scope="col">月齢</th><th scope="col">身長</th><th scope="col">体重</th><th scope="col">記録者</th></tr></thead>
+                    <thead><tr><th scope="col">測定日</th><th scope="col">月齢</th><th scope="col">身長</th><th scope="col">体重</th><th scope="col">記録者</th>
+                      {user!.role === '1' && <th scope="col"><span className="sr-only">操作</span></th>}</tr></thead>
                     <tbody>
                       {recordRows.slice(0, historyLimit).map((r) => (
                         <tr key={r.physical_record_id}>
@@ -305,6 +359,13 @@ export default function PhysicalRecordScreen() {
                           <td className="num">{r.height_cm}</td>
                           <td className="num">{r.weight_kg}</td>
                           <td className="nowrap">{staffName(r.staff_id)}</td>
+                          {/* 削除は管理者のみ（server/api_physical.go の handleRemovePhysical）。確認ダイアログを出してから論理削除する */}
+                          {user!.role === '1' && (
+                            <td className="nowrap">
+                              <button className="btn-sm btn-quiet btn-danger" aria-label={`${formatYMD(r.measured_on)}の記録を削除`}
+                                onClick={() => { setError(null); setDeleting(r); }}><DeleteIcon />削除</button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -339,6 +400,17 @@ export default function PhysicalRecordScreen() {
           </p>
           <p className="muted">
             測定回は年月で数えます。同じ回の値を直すときは、測定日を{formatYMD(sameMonth.measured_on)}にしてから登録してください。
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {/* 【仮置き】削除の確認の文は設計が定めていない（図/画面詳細図「身体記録画面」(6-4) 項目14 は確認ダイアログを出すとだけ書く。web/仮置き値.md） */}
+      {deleting && (
+        <ConfirmDialog title="記録の削除" confirmLabel="削除する" confirmIcon={<DeleteIcon />} danger busy={busy}
+          onConfirm={() => void removeRecord()} onCancel={() => setDeleting(null)}>
+          <p>{formatYMD(deleting.measured_on)}の記録を削除しますか。</p>
+          <p className="muted">
+            身長 {deleting.height_cm}cm・体重 {deleting.weight_kg}kg。削除すると、保護者の成長の記録からも消えます。
           </p>
         </ConfirmDialog>
       )}

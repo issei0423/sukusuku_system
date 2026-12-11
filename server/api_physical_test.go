@@ -196,3 +196,113 @@ func TestPhysicalRejectsMalformedMeasuredOn(t *testing.T) {
 		t.Fatalf("崩れた測定日の記録が %d 件できています", n)
 	}
 }
+
+/*
+身体測定の誤りの文（基本設計書「入力項目の制約値とメッセージ一覧」(4-12) の身体測定、図/画面詳細図「身体記録画面」(6-4) 項目2・6・7、
+ナレッジ/決定事項.md 2026-12-11）。受け入れテスト 05-024・05-I001〜05-I014 の文言。
+
+設計書の文言を、server/messages.go の定数を使わずに文字で持つ（api_nap_messages_test.go と同じ考え）。
+モックの同じ観点は web/tests/napPhysical.test.ts にある。
+*/
+func TestPhysicalMessagesFollowDesign(t *testing.T) {
+	a, h := newTestApp(t)
+	suzuki := loginAs(a, 3, "staff") // さくら組
+	count := func() int {
+		var n int
+		a.db.QueryRow(`SELECT COUNT(*) FROM t_physical_record WHERE child_id = 'C011'`).Scan(&n)
+		return n
+	}
+	post := func(body string, status int, want string) {
+		t.Helper()
+		rec := request(t, h, suzuki, "POST", "/api/physical/records", body)
+		expectStatus(t, rec, status)
+		if got := errorMessageOf(t, rec); got != want {
+			t.Errorf("文言 = %q, want %q（%s）", got, want, body)
+		}
+	}
+	d := lastMonthDay(5)
+	const digits = "身長は小数第1位まで、体重は小数第2位までで入力してください。"
+
+	t.Run("測定日", func(t *testing.T) {
+		post(physicalBody("C011", "", 80, 10, ""), http.StatusBadRequest, "測定日は必須項目です。")
+		post(physicalBody("C011", "2026-1-5", 80, 10, ""), http.StatusBadRequest, "測定日の形式が正しくありません。")
+		post(physicalBody("C011", nowTime().AddDate(0, 0, 1).Format("2006-01-02"), 80, 10, ""), http.StatusBadRequest,
+			"測定日に未来の日付は指定できません。")
+	})
+	t.Run("身長・体重の欠落", func(t *testing.T) {
+		post(physicalBody("C011", d, 0, 10, ""), http.StatusBadRequest, "身長・体重は必須項目です。")
+		post(physicalBody("C011", d, 80, 0, ""), http.StatusBadRequest, "身長・体重は必須項目です。")
+		post(`{"child_id":"C011","measured_on":"`+d+`"}`, http.StatusBadRequest, "身長・体重は必須項目です。")
+		post(physicalBody("C011", d, -1, 10, ""), http.StatusBadRequest, "身長・体重は数値で入力してください。")
+	})
+	t.Run("桁の超過は丸めずに拒む", func(t *testing.T) {
+		post(physicalBody("C011", d, 65.55, 7, ""), http.StatusBadRequest, digits)
+		post(physicalBody("C011", d, 65, 7.255, ""), http.StatusBadRequest, digits)
+		// 範囲の外でも、桁を超えた値は拒む（桁が先）
+		post(physicalBody("C011", d, 150.55, 7, ""), http.StatusBadRequest, digits)
+	})
+	if n := count(); n != 0 {
+		t.Fatalf("誤りの値が保存されています: %d 件", n)
+	}
+
+	t.Run("桁の内（浮動小数の誤差を含む）と範囲の外は登録できる", func(t *testing.T) {
+		for i, c := range []struct{ h, w float64 }{{65.1, 7.25}, {39.9, 1.99}, {140.1, 40.01}} {
+			day := lastMonthDay(5 + i*2)
+			call(t, h, suzuki, "POST", "/api/physical/records", physicalBody("C011", day, c.h, c.w,
+				`,"confirm_same_month":true`))
+		}
+		if n := count(); n != 3 {
+			t.Fatalf("登録できた件数 = %d, want 3", n)
+		}
+		var hgt, wgt float64
+		a.db.QueryRow(`SELECT height_cm, weight_kg FROM t_physical_record WHERE child_id = 'C011' AND measured_on = ?`, lastMonthDay(5)).Scan(&hgt, &wgt)
+		if hgt != 65.1 || wgt != 7.25 {
+			t.Errorf("丸められています: %v / %v", hgt, wgt)
+		}
+	})
+
+	t.Run("範囲外の文", func(t *testing.T) {
+		const want = "入力値が通常の範囲外です。測定値に誤りがないか確認してください。"
+		for _, q := range []string{"height_cm=39.9&weight_kg=7", "height_cm=140.1&weight_kg=7", "height_cm=65&weight_kg=1.99", "height_cm=65&weight_kg=40.01"} {
+			var got struct {
+				Warning *string `json:"warning"`
+			}
+			decode(t, call(t, h, suzuki, "GET", "/api/physical/range-warning?"+q, ""), &got)
+			if got.Warning == nil || *got.Warning != want {
+				t.Errorf("%s: 注意 = %v, want %q", q, got.Warning, want)
+			}
+		}
+		var ok struct {
+			Warning *string `json:"warning"`
+		}
+		decode(t, call(t, h, suzuki, "GET", "/api/physical/range-warning?height_cm=40&weight_kg=40", ""), &ok)
+		if ok.Warning != nil {
+			t.Errorf("範囲の端は注意しません: %v", *ok.Warning)
+		}
+	})
+}
+
+// 管理者が削除すると、記録は一覧から消え、操作ログ（5・4）が残る。登録し直せる（受け入れテスト 05-033）
+func TestPhysicalRemoveLogsAndHides(t *testing.T) {
+	a, h := newTestApp(t)
+	suzuki := loginAs(a, 3, "staff")
+	admin := loginAs(a, 1, "staff")
+	call(t, h, suzuki, "POST", "/api/physical/records", physicalBody("C009", lastMonthDay(4), 80, 10, ""))
+	var id int64
+	a.db.QueryRow(`SELECT physical_record_id FROM t_physical_record WHERE child_id = 'C009' AND is_deleted = 0`).Scan(&id)
+
+	expectStatus(t, request(t, h, suzuki, "DELETE", "/api/physical/records/"+itoa(id), ""), http.StatusForbidden)
+	call(t, h, admin, "DELETE", "/api/physical/records/"+itoa(id), "")
+
+	var rows []PhysicalRecord
+	decode(t, call(t, h, admin, "GET", "/api/children/C009/physical", ""), &rows)
+	if len(rows) != 0 {
+		t.Fatalf("削除した記録が一覧に残っています: %v", rows)
+	}
+	var n int
+	a.db.QueryRow(`SELECT COUNT(*) FROM t_operation_log WHERE function_type = '5' AND operation_type = '4' AND target_id = ?`, id).Scan(&n)
+	if n != 1 {
+		t.Fatalf("操作ログ（5・4）= %d 件, want 1", n)
+	}
+	call(t, h, suzuki, "POST", "/api/physical/records", physicalBody("C009", lastMonthDay(4), 80, 10, ""))
+}

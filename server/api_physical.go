@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -55,7 +56,7 @@ func (a *app) handlePhysicalClassStatus(w http.ResponseWriter, r *http.Request) 
 		measuredOn = today()
 	}
 	if !isISODate(measuredOn) {
-		writeErr(w, http.StatusBadRequest, "測定日の形式が正しくありません")
+		writeErr(w, http.StatusBadRequest, msgPhysicalDateFormat)
 		return
 	}
 
@@ -192,30 +193,30 @@ func (a *app) handleRangeWarning(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"warning": a.rangeWarning(height, weight)})
 }
 
+// rangeWarning は、身長・体重のどちらかが想定の範囲の外なら、設計の文を返す（範囲の外でも登録は妨げない）。
+// 文は基本設計書「メッセージ一覧」(4-12) の身体測定の「範囲外」のとおりで、しきい値は文に入れない。
+// 画面側のモック・クライアント（web/src/api/mock.ts・http.ts の rangeWarning）と同じ規則
 func (a *app) rangeWarning(heightCm, weightKg float64) *string {
 	hMin := a.settingFloat("physical.height_min", 40)
 	hMax := a.settingFloat("physical.height_max", 140)
 	wMin := a.settingFloat("physical.weight_min", 2)
 	wMax := a.settingFloat("physical.weight_max", 40)
 
-	msgs := []string{}
-	if heightCm > 0 && (heightCm < hMin || heightCm > hMax) {
-		msgs = append(msgs, "身長が想定の範囲（"+
-			strconv.FormatFloat(hMin, 'f', -1, 64)+"〜"+strconv.FormatFloat(hMax, 'f', -1, 64)+"cm）の外です")
+	if (heightCm > 0 && (heightCm < hMin || heightCm > hMax)) || (weightKg > 0 && (weightKg < wMin || weightKg > wMax)) {
+		out := msgPhysicalOutOfRange
+		return &out
 	}
-	if weightKg > 0 && (weightKg < wMin || weightKg > wMax) {
-		msgs = append(msgs, "体重が想定の範囲（"+
-			strconv.FormatFloat(wMin, 'f', -1, 64)+"〜"+strconv.FormatFloat(wMax, 'f', -1, 64)+"kg）の外です")
+	return nil
+}
+
+// withinDecimals は、値が小数第 digits 位までで表せるかを返す。浮動小数の誤差（65.1 が 65.099999999999994 になるなど）は許す。
+// 画面側のモック（web/src/api/util.ts の withinDecimals）と同じ規則
+func withinDecimals(v float64, digits int) bool {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return false
 	}
-	if len(msgs) == 0 {
-		return nil
-	}
-	out := msgs[0]
-	for _, m := range msgs[1:] {
-		out += "。" + m
-	}
-	out += "。入力をお確かめください"
-	return &out
+	scale := math.Pow(10, float64(digits))
+	return math.Abs(v*scale-math.Round(v*scale)) < 1e-6
 }
 
 var _ = sql.ErrNoRows
@@ -277,22 +278,34 @@ func (a *app) handleSavePhysical(w http.ResponseWriter, r *http.Request) {
 		writeForbidden(w, "この園児を記録する権限がありません")
 		return
 	}
-	// 文言は基本設計書「メッセージ一覧」(4-9) の「測定日の欠落」「測定日の形式不正」による。
-	// 崩れた測定日を保存すると、年月で数える実施状況や月齢の計算が狂う
+	// 文言は基本設計書「入力項目の制約値とメッセージ一覧」(4-12) の身体測定のとおり（server/messages.go）。
+	// 崩れた測定日を保存すると、年月で数える実施状況や月齢の計算が狂う。測定日は必須（図/画面詳細図「身体記録画面」(6-4) 項目2。
+	// ナレッジ/決定事項.md 2026-12-11）
 	if req.MeasuredOn == "" {
-		writeErr(w, http.StatusBadRequest, "測定日は必須項目です")
+		writeErr(w, http.StatusBadRequest, msgPhysicalDateRequired)
 		return
 	}
 	if !isISODate(req.MeasuredOn) {
-		writeErr(w, http.StatusBadRequest, "測定日の形式が正しくありません")
+		writeErr(w, http.StatusBadRequest, msgPhysicalDateFormat)
 		return
 	}
 	if req.MeasuredOn > today() {
-		writeErr(w, http.StatusBadRequest, "測定日に未来日は指定できません")
+		writeErr(w, http.StatusBadRequest, msgPhysicalDateFuture)
 		return
 	}
-	if req.HeightCm <= 0 || req.WeightKg <= 0 {
-		writeErr(w, http.StatusBadRequest, "身長と体重を入力してください")
+	// 身長・体重の欠落（0 は空と同じ）。負の値・数でない値は「数値以外」
+	if req.HeightCm == 0 || req.WeightKg == 0 {
+		writeErr(w, http.StatusBadRequest, msgPhysicalValueMissing)
+		return
+	}
+	if req.HeightCm < 0 || req.WeightKg < 0 || math.IsNaN(req.HeightCm) || math.IsNaN(req.WeightKg) {
+		writeErr(w, http.StatusBadRequest, msgPhysicalValueFormat)
+		return
+	}
+	// 桁を超えた値は、丸めずに拒む（身長は小数第1位まで、体重は小数第2位まで。ナレッジ/決定事項.md 2026-12-11）。
+	// 範囲の外でも登録は妨げない（範囲外の確認は画面がする）
+	if !withinDecimals(req.HeightCm, 1) || !withinDecimals(req.WeightKg, 2) {
+		writeErr(w, http.StatusBadRequest, msgPhysicalDigits)
 		return
 	}
 

@@ -87,6 +87,16 @@ export const MSG = {
   growthForbidden: 'この園児の成長の記録は開けません。',
   /** 直せない人の付け外し（基本設計書「メッセージ一覧」(4-12)。server/messages.go の msgGrowthFixForbidden） */
   growthFixForbidden: 'この記録を直せるのは、その日はクラスの担任、翌日以降は管理者です。管理者へご依頼ください。',
+  /** 身体測定の誤りの文（基本設計書「入力項目の制約値とメッセージ一覧」(4-12) の身体測定。server/messages.go の msgPhysical*） */
+  physicalDateRequired: '測定日は必須項目です。',
+  physicalDateFormat: '測定日の形式が正しくありません。',
+  physicalDateFuture: '測定日に未来の日付は指定できません。',
+  physicalValueMissing: '身長・体重は必須項目です。',
+  physicalValueFormat: '身長・体重は数値で入力してください。',
+  /** 【仮置き】桁の超過。設計に文言が無く、桁を超えた値を拒むと決めたとき（ナレッジ/決定事項.md 2026-12-11）に、「数値以外」の形に合わせて置かれた（web/仮置き値.md） */
+  physicalDigits: '身長は小数第1位まで、体重は小数第2位までで入力してください。',
+  /** 範囲外。「異常値です」とは言わない。しきい値は文に入れない */
+  physicalOutOfRange: '入力値が通常の範囲外です。測定値に誤りがないか確認してください。',
   /** 読んだ版が古い（server/messages.go の msgVersionConflict） */
   versionConflict: '他の職員が更新しています。内容を再読み込みしてください。',
   /** 保護者へのひとことが長すぎる（詳細設計書 (4-12 (2))） */
@@ -294,6 +304,19 @@ export const TEXT = {
   growthNoMeasurement: 'まだ測った値はありません',
   growthNoBirthDate: '生年月日が未登録のためグラフを表示できません',
   growthNoSex: '性別が未回答のため成長曲線を表示できません',
+  /** 成長グラフの免責（基本設計書「メッセージ一覧」(4-12) の免責表示。server/api_growth.go の growthDisclaimer と同じ） */
+  growthDisclaimer: '本グラフは発育把握の目安であり、発育の判定・診断を行うものではありません。',
+  /** 身体記録画面の「登録する」の近く（図/画面詳細図「身体記録画面」(6-4) 項目15、詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12)） */
+  physicalReachesGuardian: '登録すると、保護者の成長の記録に届きます',
+  physicalNotReaching: '保護者には届きません（共有範囲の設定）',
+  /** 登録の結果（同 (2-12)。届くとき・届かないとき） */
+  physicalRegisteredShared: '登録しました。保護者が見られる状態です。',
+  physicalRegistered: '登録しました。',
+  /** 【仮置き】上書きの結果。設計は登録の文だけを定める（「登録」を「上書き」に替えた。web/仮置き値.md） */
+  physicalOverwrittenShared: '上書きしました。保護者が見られる状態です。',
+  physicalOverwritten: '上書きしました。',
+  /** 【仮置き】削除の結果。設計は文を定めない（web/仮置き値.md） */
+  physicalRemoved: '削除しました。',
   /** 「成長の記録に残す」（詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12 (1))） */
   /** 発達チェック入力画面の保護者へのひとこと（詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12 (2))） */
   guardianMessageLabel: '保護者へのひとこと（成長の記録に届きます）',

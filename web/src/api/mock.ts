@@ -31,7 +31,7 @@ import type { ContactPhoto, SendPhotoInput, SendPhotoResult, PendingDiary } from
 import { photoConsentMessage } from '../messages';
 import {
   ageInMonths, now, today, addDays, plusMinutes, fromNowMinutes, napAutoCloseAt, normalizeInvitationCode, validateEmail,
-  validateNewPassword, isRealDate, validateStaffAccountInput, formatYM, isOneDecimal, daysBetween,
+  validateNewPassword, isRealDate, validateStaffAccountInput, formatYM, isOneDecimal, withinDecimals, daysBetween,
 } from './util';
 import { BODY_POSITION, BREATHING, COMPLEXION, REACTION, HANDOUT_TYPE, SEX, PHOTO_CONSENT } from './codes';
 import {
@@ -58,7 +58,7 @@ import type {
   NapSleep, NapExclusion, HomeState, GuardianToday, TodayItem, MealAmount,
   GrowthRecord, GrowthMeasurement, GrowthEntry,
 } from './shapes';
-import { MSG, MEAL_AMOUNT_TEXT, MEAL_KIND_TEXT, otherNamesMessage, otherNamesFamiliesNote, aiTextTooLong } from '../messages';
+import { MSG, TEXT, MEAL_AMOUNT_TEXT, MEAL_KIND_TEXT, otherNamesMessage, otherNamesFamiliesNote, aiTextTooLong } from '../messages';
 import type {
   ContactEventInput, RecordEventsResult, ContactEventCorrection, NapSleepCorrection, CancelResult, Readers,
   ContactRecipient, Phrase, NameMatch, FacilityCorrection,
@@ -3406,7 +3406,7 @@ export const physicalApi = {
     // サーバ側の handlePhysicalClassStatus と同じ。GitHub Issue #177 の 3）
     if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     const day = measuredOn || today();
-    if (!isISODate(day)) return fail('測定日の形式が正しくありません');
+    if (!isISODate(day)) return fail(MSG.physicalDateFormat);
     const ids = new Set(db.classChildren.filter((cc) => cc.class_id === classId).map((cc) => cc.child_id));
     const target = visibleChildren(user)
       .filter((c) => ids.has(c.child_id))
@@ -3450,10 +3450,15 @@ export const physicalApi = {
     if (user.role === '3') return fail('身体測定の記録は職員のみが行えます');
     if (!canSeeChild(user, input.child_id)) return fail('この園児を記録する権限がありません');
     // 崩れた測定日を保存すると、年月で数える実施状況や月齢の計算が狂う（基本設計書「入力項目の制約値」(4-9)）
-    if (!input.measured_on) return fail('測定日は必須項目です');
-    if (!isISODate(input.measured_on)) return fail('測定日の形式が正しくありません');
-    if (input.measured_on > today()) return fail('測定日に未来日は指定できません');
-    if (!(input.height_cm > 0) || !(input.weight_kg > 0)) return fail('身長と体重を入力してください');
+    if (!input.measured_on) return fail(MSG.physicalDateRequired);
+    if (!isISODate(input.measured_on)) return fail(MSG.physicalDateFormat);
+    if (input.measured_on > today()) return fail(MSG.physicalDateFuture);
+    // 身長・体重の欠落（0 は空と同じ）。負の値・数でない値は「数値以外」。文言は基本設計書「メッセージ一覧」(4-12) の身体測定
+    if (input.height_cm === 0 || input.weight_kg === 0) return fail(MSG.physicalValueMissing);
+    if (!(input.height_cm > 0) || !(input.weight_kg > 0)) return fail(MSG.physicalValueFormat);
+    // 桁を超えた値は、丸めずに拒む（身長は小数第1位まで、体重は小数第2位まで。ナレッジ/決定事項.md 2026-12-11）。
+    // 範囲の外でも登録は妨げない
+    if (!withinDecimals(input.height_cm, 1) || !withinDecimals(input.weight_kg, 2)) return fail(MSG.physicalDigits);
 
     // child_id + measured_on は is_deleted=false の行のみを対象に一意（基本設計書 5-7）
     const existing = db.physicalRecords.find(
@@ -3498,17 +3503,16 @@ export const physicalApi = {
 
   /**
    * 範囲チェック。しきい値は設定マスタから読む（基本設計書 5-8）
-   * 返すのは注意喚起であって、登録の可否ではない
+   * 返すのは注意喚起であって、登録の可否ではない。文は基本設計書「メッセージ一覧」(4-12) の身体測定の「範囲外」
+   * （しきい値は文に入れない）。サーバ側は server/api_physical.go の rangeWarning
    */
   rangeWarning(heightCm: number, weightKg: number): string | null {
     const hMin = settingNumber('physical.height_min', 40);
     const hMax = settingNumber('physical.height_max', 140);
     const wMin = settingNumber('physical.weight_min', 2);
     const wMax = settingNumber('physical.weight_max', 40);
-    const msgs: string[] = [];
-    if (heightCm && (heightCm < hMin || heightCm > hMax)) msgs.push(`身長が想定の範囲（${hMin}〜${hMax}cm）の外です`);
-    if (weightKg && (weightKg < wMin || weightKg > wMax)) msgs.push(`体重が想定の範囲（${wMin}〜${wMax}kg）の外です`);
-    return msgs.length ? `${msgs.join('。')}。入力をお確かめください` : null;
+    const out = (heightCm && (heightCm < hMin || heightCm > hMax)) || (weightKg && (weightKg < wMin || weightKg > wMax));
+    return out ? MSG.physicalOutOfRange : null;
   },
 
   /** 成長曲線の帯。性別が未回答の園児には基準値を持たない（基本設計書 5-7） */
@@ -5754,7 +5758,7 @@ function publishPhysical(r: PhysicalRecord): void {
  */
 
 /** 成長グラフの免責（基本設計書「メッセージ一覧」(4-12)。server/api_growth.go の growthDisclaimer） */
-const GROWTH_DISCLAIMER = '本グラフは発育把握の目安であり、発育の判定・診断を行うものではありません。';
+const GROWTH_DISCLAIMER = TEXT.growthDisclaimer;
 
 type GrowthEntryRow = GrowthEntry & { id: number };
 
