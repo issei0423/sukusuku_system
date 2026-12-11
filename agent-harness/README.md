@@ -2,6 +2,7 @@
 
 AI のエージェント（Claude Code など）が、使う人の代わりに考えて動くときの決まり。**読み込むかどうかは、使う人が自分で決める。** `AGENTS.md`・`CLAUDE.md` からは読み込んでいないので、入れていない人のエージェントには効かない。
 
+例外は、`.claude/` に置いたスキルとコマンド（`/test-spec`・`/orch-*`）。これはこのリポジトリで Claude Code を開けばそのまま効く（下の「スキルとコマンド」）。
 GitHub Actions と本番の VM の決まりは、ハーネスとは別に `AGENTS.md`「GitHub Actions と本番の VM」にあり、ハーネスを入れていない人にも効く（2026-10-21〜10-30 に Actions が止まっていたあいだの決まりは、2026-11-06 に外した）。
 
 ## 2つの版
@@ -33,17 +34,19 @@ GitHub Actions と本番の VM の決まりは、ハーネスとは別に `AGENT
 
 自分の個人設定（Codex なら `~/.codex/AGENTS.md`）に、「sukusuku_system では、作業の前に `agent-harness/light.md` を読んで従う」と書く。
 
-## スキルの入れ方（任意）
+## スキルとコマンド（このリポジトリで開けばそのまま効く）
 
-`skills/` に、特定の仕事のためのスキル（手順書とスクリプト）を置く。いまあるのは `skills/test-spec/`（テスト仕様書と受け入れテストを、足す・直す・回す・確かめる）。**入れるかどうかは、使う人が自分で決める。** 入れていなくても、`AGENTS.md`・`CLAUDE.md` の決まりには影響しない。
+Claude Code 向けのスキルとコマンドは、`.claude/` の下に置いてある。**このリポジトリで Claude Code を開けば、`/test-spec`・`/orch-*` がそのまま使える。写す必要は無い。** worktree でも、チェックアウトに入っているので同じに効く。
 
-- **Claude Code**：`skills/test-spec` のフォルダごと、次のどちらかへ写す
-  - このリポジトリだけで使う：`.claude/skills/test-spec`（`.claude/` は `.gitignore` 済みで、commit されない）
-  - どのリポジトリでも使う：`~/.claude/skills/test-spec`
-  
-  写したあと Claude Code を開き直す。写したものは pull しても新しくならないので、`skills/test-spec` が変わったら写し直す
-- **ほかのエージェント（Codex など）**：スキルの仕組みが無ければ、`skills/test-spec/SKILL.md` を読ませる（「テスト仕様書を直す前に `agent-harness/skills/test-spec/SKILL.md` を読んで従う」と頼む）
-- `SKILL.md` に書いたパス（`agent-harness/skills/test-spec/...`）は、リポジトリの直下からの道で、このリポジトリのファイルを指す。写し先のフォルダは、スキルとして読ませるためのもの
+| 置き場 | 中身 |
+| :-- | :-- |
+| `.claude/skills/test-spec/` | テスト仕様書と受け入れテストを、足す・直す・回す・確かめるスキル（`/test-spec`） |
+| `.claude/commands/orch-*.md` | 大きな依頼を指揮所と実行セッションに分けて回すコマンド（`/orch-*`。説明は `orchestra/README.md`） |
+
+- 追跡するのは、この 2 つの名前だけ。`.claude/` のほかの中身（`CLAUDE.md`・`agents/`・`settings.local.json`・`worktrees/`）と、自分で足した個人のスキルは、`.gitignore` のとおり commit されない。リポジトリにスキル・コマンドを足すときは、`.gitignore` の `.claude/` の節にも名前を足す
+- **`~/.claude/` に同じ名前（`test-spec`・`orch-*`）の個人のスキル・コマンドがあるとき**：Claude Code の決まりでは、同じ名前なら個人のほうがプロジェクトより先に使われ、スキルとコマンドの同名ではスキルが先に使われる（Claude Code の文書「Resolve skills that share a name」。2026-12-11 に確かめた）。このリポジトリの版を使いたい人は、個人の版を消すか、名前を変える。迷ったら `/` の一覧と `/skills` で、どちらが出ているかを見る
+- `SKILL.md` に書いたパス（`.claude/skills/test-spec/...`）は、リポジトリの直下からの道で、このリポジトリのファイルを指す
+- **ほかのエージェント（Codex など）**：スキルの仕組みが無ければ、`.claude/skills/test-spec/SKILL.md` を読ませる（「テスト仕様書を直す前に `.claude/skills/test-spec/SKILL.md` を読んで従う」と頼む）。`/orch-*` は `.claude/commands/orch-*.md` を読ませる
 
 ## 自分に合わせて変える
 

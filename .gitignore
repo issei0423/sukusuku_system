@@ -1,5 +1,16 @@
-# Claude Code ローカル設定
-.claude/
+# Claude Code ローカル設定。.claude/ の中は、個人の設定（CLAUDE.md・agents・settings.local.json）と
+# worktrees が混ざるので、既定では全部 commit しない。
+.claude/*
+# ただし、リポジトリが置くスキルとコマンドは追跡する。このリポジトリで Claude Code を開けば、
+# 写さなくても /test-spec・/orch-* が効く（agent-harness/README.md）。
+# 個人のスキル（例：.claude/skills/web-design-guidelines）が混ざらないよう、
+# 追跡するのは、リポジトリが置いたものの名前だけ。足すときは、ここにも名前を足す。
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/test-spec/
+!.claude/commands/
+.claude/commands/*
+!.claude/commands/orch-*.md
 # 1人ずつの指示（agent-harness/ を読み込むときに使う。agent-harness/README.md）
 CLAUDE.local.md
 

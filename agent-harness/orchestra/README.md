@@ -6,16 +6,15 @@
 
 ### Claude Code
 
-`commands/orch-*.md` の 7 つを、次のどちらかへ写す。
+入れる手間は無い。**このリポジトリで Claude Code を開けば、`/orch-*` の 7 つがそのまま使える。** コマンドの本体は `.claude/commands/orch-*.md` にあり、リポジトリに入っている（worktree でも効く）。写す必要は無い。
 
-- 自分だけで使う：`~/.claude/commands/`
-- このリポジトリだけで使う：`.claude/commands/`（`.claude/` は `.gitignore` 済みなので commit されない）
-
-ひな形は `templates/` にある。コマンドは `agent-harness/orchestra/templates/` を指しているので、リポジトリのルートで開く。写したものは pull しても新しくならない。`commands/` が変わったら写し直す。
+- ひな形は、このフォルダの `templates/` にある。コマンドは `agent-harness/orchestra/templates/` を指しているので、リポジトリのルートで開く
+- `~/.claude/commands/` に同じ名前（`orch-*`）の個人のコマンドがあると、個人のほうが先に使われる（Claude Code の文書「Resolve skills that share a name」。2026-12-11 に確かめた）。このリポジトリの版を使いたい人は、個人の版を消すか、名前を変える
+- 追跡するのは `.claude/commands/orch-*.md` だけ。ほかの `.claude/` の中身は `.gitignore` のとおり commit されない
 
 ### ほかのエージェント（Codex など）
 
-コマンドの md（`commands/orch-*.md`）を、そのエージェントに読ませる。指揮所のセッションには「`agent-harness/orchestra/commands/orch-split.md` に従って、次の依頼を分けて」のように頼み、実行セッションには `orch-work.md` を読ませる。
+コマンドの md（`.claude/commands/orch-*.md`）を、そのエージェントに読ませる。指揮所のセッションには「`.claude/commands/orch-split.md` に従って、次の依頼を分けて」のように頼み、実行セッションには `orch-work.md` を読ませる。
 
 ## 使い方
 
