@@ -19,10 +19,10 @@ const base: GuardianToday = {
   unread_contact: 0, unread_chat: 0, personal_room_id: null, growth_new: false, ai_opt_out: false,
 };
 
-function renderCard(over: Partial<GuardianToday>) {
+function renderCard(over: Partial<GuardianToday>, place?: 'only' | 'first' | 'next') {
   render(
     <MemoryRouter>
-      <TodayCard today={{ ...base, ...over }} ageText="2歳3か月" />
+      <TodayCard today={{ ...base, ...over }} ageText="2歳3か月" place={place} />
     </MemoryRouter>,
   );
   return screen.getByRole('region', { name: '試験 太郎さんのきょう' });
@@ -39,5 +39,24 @@ describe('保護者ホームの区画：家庭から（項目3）', () => {
     const region = renderCard({ grace_ends_on: '2027-01-02', can_write_home: false });
     expect(within(region).getByText('まだ書いていません')).toBeTruthy();
     expect(within(region).queryByRole('link', { name: '家庭からを書く' })).toBeNull();
+  });
+});
+
+describe('保護者ホームの区画：きょうだいを縦に並べるとき（項目1）', () => {
+  it('園児が1人なら、日付を h1 にし、「家庭からを書く」を下に止める', () => {
+    renderCard({}, 'only');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(document.querySelector('.guardian-cta')).not.toBeNull();
+  });
+  it('先頭の区画だけが日付を h1 にする。2人以上のときは、「家庭からを書く」を下に止めず区画の末尾に置く', () => {
+    const region = renderCard({}, 'first');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(document.querySelector('.guardian-cta')).toBeNull();
+    expect(region.querySelector('.guardian-cta-inline')?.textContent).toContain('家庭からを書く');
+  });
+  it('2番目以降の区画は、日付を見出し（h1）にしない（画面に h1 は1つ）。園児名の見出し（h2）は出す', () => {
+    const region = renderCard({}, 'next');
+    expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
+    expect(within(region).getByRole('heading', { level: 2, name: /試験 太郎/ })).toBeTruthy();
   });
 });

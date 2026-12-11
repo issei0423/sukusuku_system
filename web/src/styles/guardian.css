@@ -106,14 +106,9 @@ html:has(.guardian-shell), body:has(.guardian-shell) { background: var(--paper);
 .guardian-san { margin-left: .1em; font-size: 1rem; }
 .guardian-day-head > .muted { margin: var(--sp-2) 0 0; }
 
-/* お子さまの切り替え（2人以上のとき）。選んでいる子は黄の地と鉛筆の枠 */
-.guardian-shell .guardian-child-tabs { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-3); }
-.guardian-shell .guardian-child-tabs button[aria-pressed="true"] {
-  background: var(--yellow); border-color: var(--ink); border-width: 2px; color: var(--ink); font-weight: 700;
-}
-@media (hover: hover) {
-  .guardian-shell .guardian-child-tabs button[aria-pressed="true"]:hover:not(:disabled) { background: var(--c-filled-hover); }
-}
+/* きょうだいがいるとき：区画を上の子から縦に並べる。区画の間は罫線と余白で分ける（箱で囲まない）。切り替えの操作は置かない */
+.guardian-shell .guardian-home-children { display: flex; flex-direction: column; gap: var(--sp-6); }
+.guardian-shell .guardian-home-children > .contact-today-card + .contact-today-card { padding-top: var(--sp-5); border-top: 2px solid var(--rule); }
 
 /* 区画の並び。箱で囲まず、罫線と余白で分ける。「きょう」だけを置く（入口の行は下のタブ） */
 .guardian-shell .contact-today-card { display: block; }
@@ -169,6 +164,8 @@ html:has(.guardian-shell), body:has(.guardian-shell) { background: var(--paper);
   position: sticky; bottom: 0; z-index: 2; margin-top: var(--sp-4); padding: var(--sp-3) 0;
   background: var(--paper); border-top: 1px solid var(--rule);
 }
+/* 2人以上のときの「家庭からを書く」：下に止めず、その子の区画の末尾に置く（止めたボタンが2つ並ぶと、どの子のものか取り違える） */
+.guardian-cta-inline { margin-top: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--rule); }
 /*
  * 固定のボタンのある画面では、スクロールする枠の下の余白を 0 にして、ボタンを下のタブに付ける。
  * Tab で下へ進んだとき、フォーカスがボタンの下に隠れないよう、ボタンの高さ（TodayCard が測る --guardian-cta-h）を scroll-padding に取る

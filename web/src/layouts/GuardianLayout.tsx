@@ -3,8 +3,12 @@
  * 典拠：図/画面詳細図.md「保護者（スマートフォン）」(1-2)
  *
  * 片手操作を前提とする（基本設計書「画面基本構成」(3-5)）。毎日開く行き先（きょう・連絡帳・成長・チャット）は、
- * 画面の下に常に出すタブ（4つ）に置く。メニュー（ドロワー）は、たまに使うものだけ（お子さまの追加・AI の下書きの利用・
- * 園からの日誌・パスワードの変更・利用規約・ログアウト）。ログアウトはメニュー内に置く（基本設計書「画面基本構成」(3-5)）。
+ * 画面の下に常に出すタブ（4つ）にも置く。メニュー（ドロワー）は、詳細設計書「保護者のメニュー」(2-15 (1)) の表の項目を並べる：
+ * ホーム・〇〇（園児名）の連絡帳・〇〇の成長の記録（園児ごと。1人なら「連絡帳」）・チャット・お知らせ・お子さまの追加・
+ * AI の下書きの利用（園が有効にしているとき）・園からの日誌・パスワードの変更・利用規約・ログアウト。
+ * ログアウトはメニュー内に置く（基本設計書「画面基本構成」(3-5)）。
+ * 置かない項目：「連絡先の変更」は、サーバの経路（POST /api/guardian/contact。詳細設計書「連絡先の変更」(4-15 (2))）がまだ無い第2段なので置かない
+ * （表では「常に」。経路ができたら dialogItems に足す）。「通知の設定」は【要決定】Web Push を作るかどうかが決まるまで置かない。
  *
  * 【仮置き】PC の幅（1024px 以上）では、下のタブを出さず、左の欄に同じ4つの行き先とメニューの項目を並べる（常に出す）。
  * 設計は保護者の画面をスマートフォン・縦向き・シングルカラムとだけ定め、PC で開いたときの見せ方を
@@ -24,6 +28,7 @@ import { useSession } from '../session';
 import { useAsync, AUTO_REFRESH_MS } from '../hooks';
 import { onLive } from '../live';
 import { api, settingText } from '../api/client';
+import type { GuardianHomeRow } from '../api/shapes';
 import { BellIcon } from '../components/ui';
 import {
   TodayIcon, CalendarIcon, ChatIcon, ContactBookIcon, DiaryIcon, GrowthIcon, AddChildIcon, AiDraftIcon, PasswordIcon, TermsIcon, LogoutIcon, MenuIcon, CloseIcon, CallIcon,
@@ -53,6 +58,9 @@ const MENU_ACCOUNT = [
   { to: '/guardian/terms', label: '利用規約', icon: <TermsIcon /> },
 ];
 
+/** メニューに並べる行き先 1 つ（ドロワーと、PC の左の欄の下の部分） */
+interface MenuLink { key: string; to: string; label: string; icon: ReactNode }
+
 /** PC とみなす幅。app.css の保護者レイアウトと同じ値（【仮置き】web/仮置き値.md） */
 const PC_WIDTH = '(min-width: 1024px)';
 
@@ -69,6 +77,8 @@ function sectionOf(pathname: string): Section | null {
 
 interface Destination {
   key: Section;
+  /** 園児ごとの行き先のとき、その園児の ID（きょうだいがいる PC の左の欄で、園児ごとに行を分ける） */
+  childId?: string;
   to: string;
   /** 下のタブの字（短く） */
   label: string;
@@ -105,7 +115,6 @@ export default function GuardianLayout() {
   const [selected, setSelected] = useState<string | null>(() => readSelectedChild(accountId));
   const children = home.data;
   const childId = children?.find((h) => h.child.child_id === selected)?.child.child_id ?? children?.[0]?.child.child_id ?? null;
-  const setChildId = setSelected;
   // 選んだ園児を保存する
   useEffect(() => {
     if (selected) writeSelectedChild(accountId, selected);
@@ -129,7 +138,7 @@ export default function GuardianLayout() {
   const reportContactNew = useCallback((id: string, count: number) => {
     setHomeNew((prev) => (prev[id] === count ? prev : { ...prev, [id]: count }));
   }, []);
-  const childContext = useMemo(() => ({ childId, setChildId, reportContactNew }), [childId, setChildId, reportContactNew]);
+  const childContext = useMemo(() => ({ childId, reportContactNew }), [childId, reportContactNew]);
 
   // PC の幅へ広げたら、開いていたメニューを閉じる。PC の幅ではメニューを左に常に出すため
   useEffect(() => {
@@ -175,24 +184,58 @@ export default function GuardianLayout() {
   const section = sectionOf(pathname);
   const now = children?.find((h) => h.child.child_id === childId);
   const cid = childId ? encodeURIComponent(childId) : null;
-  const contactNote = (() => {
-    if (!now || section === 'contact') return null;
-    const n = section === 'today' ? homeNew[now.child.child_id] ?? now.today.unread_contact : now.today.unread_contact;
+  // 連絡帳のタブに添える「新着 n」。ホームを開いている間は、ホームが数えた「新しく n 件」を使う
+  const contactNoteOf = (h: GuardianHomeRow) => {
+    if (section === 'contact') return null;
+    const n = section === 'today' ? homeNew[h.child.child_id] ?? h.today.unread_contact : h.today.unread_contact;
     return n > 0 ? `新着 ${n}` : null;
-  })();
+  };
+  const growthNoteOf = (h: GuardianHomeRow) => (h.today.growth_new && section !== 'growth' ? '新着' : null);
   const destinations: Destination[] = [
     { key: 'today', to: '/guardian', label: 'きょう', longLabel: 'きょう', icon: <TodayIcon />, note: null },
-    { key: 'contact', to: cid ? `/guardian/contact/${cid}` : '/guardian', label: '連絡帳', longLabel: '連絡帳', icon: <ContactBookIcon />, note: contactNote },
+    { key: 'contact', to: cid ? `/guardian/contact/${cid}` : '/guardian', label: '連絡帳', longLabel: '連絡帳', icon: <ContactBookIcon />, note: now ? contactNoteOf(now) : null },
     { key: 'growth', to: cid ? `/guardian/growth/${cid}` : '/guardian', label: '成長', longLabel: '成長の記録', icon: <GrowthIcon />,
-      note: now?.today.growth_new && section !== 'growth' ? '新着' : null },
+      note: now ? growthNoteOf(now) : null },
     { key: 'chat', to: '/guardian/chat', label: 'チャット', longLabel: 'チャット・お知らせ', icon: <ChatIcon />,
       note: unread > 0 && section !== 'chat' ? `未読 ${unread}` : null },
+  ];
+  /*
+   * PC の左の欄の行き先。きょうだいがいるときは、連絡帳・成長の記録を園児ごとの行に分ける（切り替える操作は置かず、
+   * どの子の画面かを行の名前で示す。基本設計書「画面体系図」(3-3)）。下のタブは、いま見ているお子さまへ行く
+   */
+  const rows = children ?? [];
+  const sideDestinations: Destination[] = rows.length < 2 ? destinations : [
+    destinations[0],
+    ...rows.map((h): Destination => ({
+      key: 'contact', childId: h.child.child_id, to: `/guardian/contact/${encodeURIComponent(h.child.child_id)}`,
+      label: '連絡帳', longLabel: `${h.child.child_name}の連絡帳`, icon: <ContactBookIcon />, note: contactNoteOf(h),
+    })),
+    ...rows.map((h): Destination => ({
+      key: 'growth', childId: h.child.child_id, to: `/guardian/growth/${encodeURIComponent(h.child.child_id)}`,
+      label: '成長', longLabel: `${h.child.child_name}の成長の記録`, icon: <GrowthIcon />, note: growthNoteOf(h),
+    })),
+    destinations[3],
+  ];
+  /*
+   * メニュー（ドロワー）の、毎日開く行き先。詳細設計書「保護者のメニュー」(2-15 (1)) の表の並び：
+   * ホーム → 〇〇（園児名）の連絡帳 → 〇〇の成長の記録 → チャット・お知らせ。園児の並びは年上の子から（保護者ホームと同じ）。
+   * 園児が1人なら「連絡帳」「成長の記録」。園児の一覧は保護者ホームの区画（home）から作り、別の経路を読まない。
+   * 「連絡先の変更」「通知の設定」を置かない理由は、この画面の頭のコメント
+   */
+  const single = rows.length === 1;
+  const mainMenu: MenuLink[] = [
+    { key: 'home', to: '/guardian', label: 'ホーム', icon: <TodayIcon /> },
+    ...rows.map((h) => ({ key: `contact-${h.child.child_id}`, to: `/guardian/contact/${encodeURIComponent(h.child.child_id)}`,
+      label: single ? '連絡帳' : `${h.child.child_name}の連絡帳`, icon: <ContactBookIcon /> })),
+    ...rows.map((h) => ({ key: `growth-${h.child.child_id}`, to: `/guardian/growth/${encodeURIComponent(h.child.child_id)}`,
+      label: single ? '成長の記録' : `${h.child.child_name}の成長の記録`, icon: <GrowthIcon /> })),
+    { key: 'chat', to: '/guardian/chat', label: 'チャット・お知らせ', icon: <ChatIcon /> },
   ];
 
   /*
    * ダイアログを開く項目。画面は移らない（図/画面詳細図「保護者（スマートフォン）」(1-2) の項目15・18）。
    * 並びは設計の「お子さまの追加・連絡先の変更・通知の設定・AI の下書きの利用」の位置（連絡先の変更は
-   * 実装の順番の 15 の残り、通知の設定は【要決定】Web Push を作るかどうか。どちらもまだ画面が無いので置かない）。
+   * 経路がまだ無い第2段、通知の設定は【要決定】Web Push を作るかどうか。どちらもまだ画面が無いので置かない。この画面の頭のコメント）。
    * お子さまの追加は常に置く。AI の下書きの利用は、区画を読めるまでは押させない（ダイアログの園児と初期値は区画から作る）。
    * ドロワーでは、メニューを閉じてから開く（close）
    */
@@ -270,8 +313,10 @@ export default function GuardianLayout() {
                 <CloseIcon />閉じる
               </button>
             </div>
-            {dialogItems(() => setOpen(false))}
+            {/* 設計の並び：ホーム・園児ごとの連絡帳と成長の記録・チャット・お知らせ → 園からの日誌 → ダイアログを開く項目 → 設定（詳細設計書 (2-15 (1))） */}
+            {mainMenu.map((m) => <Link key={m.key} to={m.to} onClick={() => setOpen(false)}>{m.icon}{m.label}</Link>)}
             {MENU_PAGES.map((m) => <Link key={m.to} to={m.to} onClick={() => setOpen(false)}>{m.icon}{m.label}</Link>)}
+            {dialogItems(() => setOpen(false))}
             {MENU_ACCOUNT.map((m) => <Link key={m.to} to={m.to} onClick={() => setOpen(false)}>{m.icon}{m.label}</Link>)}
             <div className="spacer" />
             {/* 保護者のログアウトはメニュー内（基本設計書 3-5） */}
@@ -300,13 +345,13 @@ export default function GuardianLayout() {
         {/* PC の幅で常に出すメニュー（下のタブの4つの行き先と、メニューの項目）。スマートフォン・タブレットの幅では CSS で隠し、下のタブと上のメニューから開く */}
         <nav className="guardian-sidebar" aria-label="メニュー">
           <div className="who">{who}</div>
-          {destinations.map((d) => (
-            <Link key={d.key} to={d.to} className="guardian-side-main"
-              aria-current={section === d.key ? 'page' : undefined}>{d.icon}<span>{d.longLabel}</span>{noteOf(d)}</Link>
+          {sideDestinations.map((d) => (
+            <Link key={d.childId ? `${d.key}-${d.childId}` : d.key} to={d.to} className="guardian-side-main"
+              aria-current={section === d.key && (!d.childId || d.childId === childId) ? 'page' : undefined}>{d.icon}<span>{d.longLabel}</span>{noteOf(d)}</Link>
           ))}
           <div className="guardian-side-rule" role="separator" />
-          {dialogItems(() => {})}
           {MENU_PAGES.map((m) => <NavLink key={m.to} to={m.to} end>{m.icon}{m.label}</NavLink>)}
+          {dialogItems(() => {})}
           {MENU_ACCOUNT.map((m) => <NavLink key={m.to} to={m.to} end>{m.icon}{m.label}</NavLink>)}
           <div className="spacer" />
           <button className="btn-block" onClick={onLogout}><LogoutIcon />ログアウト</button>

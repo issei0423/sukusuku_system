@@ -222,6 +222,77 @@ describe('園からの配布物はチャット・お知らせから開く（職�
   });
 });
 
+describe('保護者ホーム：きょうだいは区画を縦に並べて同時に見せ、切り替える操作を置かない（受け入れテスト 01-036）', () => {
+  it('2人の区画が上の子（年上）から順に並び、名前のタブ（切り替え）は無く、日付の見出し（h1）は1つだけ', async () => {
+    const graceLink = { guardian_id: 'G001', child_id: 'C007', relationship: '父', link_status: '3' as const,
+      linked_at: '2026-04-01T09:00:00', ended_at: null, grace_ends_on: '2099-01-02' };
+    db.guardianChildren.push(graceLink);
+    try {
+      open('/guardian', guardian);
+      await screen.findByRole('region', { name: '西田 太郎さんのきょう' }, { timeout: 3000 });
+      const regions = screen.getAllByRole('region', { name: /さんのきょう$/ });
+      expect(regions).toHaveLength(2);
+      // 年上の子から（生年月日の昇順。server/contact_scope.go の guardianContactChildren と同じ）
+      const born = (name: string) => db.children.find((c) => name.startsWith(c.child_name))!.birth_date;
+      const names = regions.map((r) => r.getAttribute('aria-label')!);
+      expect(born(names[0]) <= born(names[1])).toBe(true);
+      expect(screen.queryByRole('group', { name: 'お子さまの切り替え' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^(西田 太郎|中村 蓮)$/ })).toBeNull();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      // 下に止める「家庭からを書く」は園児1人のときだけ。2人のときは各区画の末尾に置く
+      expect(document.querySelector('.guardian-cta')).toBeNull();
+    } finally {
+      db.guardianChildren.splice(db.guardianChildren.indexOf(graceLink), 1);
+    }
+  });
+});
+
+describe('保護者のメニュー：詳細設計書「保護者のメニュー」(2-15 (1)) の項目（受け入れテスト 07-002）', () => {
+  async function openMenu() {
+    open('/guardian', guardian);
+    await screen.findByRole('region', { name: '西田 太郎さんのきょう' }, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }));
+    return screen.getByRole('dialog', { name: 'メニュー' });
+  }
+  const names = (menu: HTMLElement) => Array.from(menu.querySelectorAll('a, button')).map((e) => (e.textContent ?? '').trim());
+
+  it('園児が1人なら、ホーム・連絡帳・成長の記録・チャット・お知らせ・お子さまの追加・パスワードの変更・利用規約・ログアウトを並びどおりに出す', async () => {
+    const menu = await openMenu();
+    const hrefOf = (name: string) => within(menu).getByRole('link', { name }).getAttribute('href');
+    await waitFor(() => expect(hrefOf('連絡帳')).toBe('/guardian/contact/C001'));
+    expect(hrefOf('ホーム')).toBe('/guardian');
+    expect(hrefOf('成長の記録')).toBe('/guardian/growth/C001');
+    expect(hrefOf('チャット・お知らせ')).toBe('/guardian/chat');
+    const list = names(menu);
+    const order = ['ホーム', '連絡帳', '成長の記録', 'チャット・お知らせ', 'お子さまの追加', 'パスワードの変更', '利用規約', 'ログアウト']
+      .map((n) => list.findIndex((t) => t.includes(n)));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // 経路がまだ無い第2段の「連絡先の変更」と、【要決定】の「通知の設定」は置かない。管理の導線も無い
+    expect(list.some((t) => t.includes('連絡先の変更') || t.includes('通知の設定'))).toBe(false);
+    expect(list.some((t) => /園児一覧|職員アカウント|操作ログ/.test(t))).toBe(false);
+  });
+
+  it('園児が2人なら、連絡帳と成長の記録を「〇〇の連絡帳」「〇〇の成長の記録」として園児ごとに（年上の子から）並べる', async () => {
+    const graceLink = { guardian_id: 'G001', child_id: 'C007', relationship: '父', link_status: '3' as const,
+      linked_at: '2026-04-01T09:00:00', ended_at: null, grace_ends_on: '2099-01-02' };
+    db.guardianChildren.push(graceLink);
+    try {
+      const menu = await openMenu();
+      await within(menu).findByRole('link', { name: '中村 蓮の連絡帳' }, { timeout: 3000 });
+      const list = names(menu);
+      const at = (n: string) => list.findIndex((t) => t.includes(n));
+      expect(within(menu).getByRole('link', { name: '中村 蓮の成長の記録' }).getAttribute('href')).toBe('/guardian/growth/C007');
+      expect(within(menu).getByRole('link', { name: '西田 太郎の成長の記録' }).getAttribute('href')).toBe('/guardian/growth/C001');
+      expect(within(menu).queryByRole('link', { name: '連絡帳' })).toBeNull();
+      // 連絡帳が先、成長の記録がそのあと（設計の並び）
+      expect(Math.max(at('西田 太郎の連絡帳'), at('中村 蓮の連絡帳'))).toBeLessThan(Math.min(at('西田 太郎の成長の記録'), at('中村 蓮の成長の記録')));
+    } finally {
+      db.guardianChildren.splice(db.guardianChildren.indexOf(graceLink), 1);
+    }
+  });
+});
+
 describe('保護者ホーム：卒園・退園して猶予中の子（受け入れテスト 08-028）', () => {
   it('読める期限を「〇月〇日まで読むことができます」の形で出す（詳細設計書「保護者ホーム（「きょう」）」(2-5 (2))）', async () => {
     const graceLink = { guardian_id: 'G001', child_id: 'C007', relationship: '父', link_status: '3' as const,
@@ -229,10 +300,12 @@ describe('保護者ホーム：卒園・退園して猶予中の子（受け入�
     db.guardianChildren.push(graceLink);
     try {
       open('/guardian', guardian);
-      const tabs = await screen.findByRole('group', { name: 'お子さまの切り替え' });
-      fireEvent.click(within(tabs).getByRole('button', { name: '中村 蓮' }));
-      expect(await screen.findByText('1月2日まで読むことができます')).toBeTruthy();
+      // 切り替えの操作は無く、猶予中の子の区画も同時に出ている（図/画面詳細図「保護者ホーム」(2-7) 項目1・12）
+      const region = await screen.findByRole('region', { name: '中村 蓮さんのきょう' }, { timeout: 3000 });
+      expect(within(region).getByText('1月2日まで読むことができます')).toBeTruthy();
       expect(screen.queryByText(/01\/02/)).toBeNull();
+      // 書けない子には「家庭からを書く」を出さない
+      expect(within(region).queryByRole('link', { name: '家庭からを書く' })).toBeNull();
     } finally {
       db.guardianChildren.splice(db.guardianChildren.indexOf(graceLink), 1);
     }
