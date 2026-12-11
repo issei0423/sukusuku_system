@@ -16,6 +16,7 @@ import { SEX, PHOTO_CONSENT } from '../../api/codes';
 import { charsLeft, clipChars, today } from '../../api/util';
 import type { Sex, PhotoConsentLevel } from '../../api/types';
 import type { ChildInput } from '../../api/client';
+import { MSG } from '../../messages';
 import { BackIcon, AddIcon, CloseIcon, ForwardIcon } from '../../components/icons';
 
 // 体温として入力しうる範囲（基本設計書「入力項目の制約値」(4-9)）
@@ -46,6 +47,8 @@ export default function ChildInputScreen() {
   });
   // 誤りはまとめて示す。1つ直すたびに次の誤りが出る作りにしない（GitHub Issue #121）
   const [errors, setErrors] = useState<string[]>([]);
+  // 未入力の項目（入力欄を誤りの色にする。文は項目によらず「入力が必要な項目が未入力です。」の1つ）
+  const [missing, setMissing] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   // 想定の範囲の外の平熱を、確かめたうえで進めるための控え。範囲の外でも入力は妨げない
   // （基本設計書「入力項目の制約値」(4-9)）
@@ -84,12 +87,15 @@ export default function ChildInputScreen() {
 
   const next = async () => {
     const found: string[] = [];
-    if (!form.child_id.trim()) found.push('園児IDを入力してください');
-    if (!form.child_name.trim()) found.push('氏名を入力してください');
-    if (!form.child_name_kana.trim()) found.push('よみを入力してください');
-    else if (!/^[ぁ-ゖー 　]*$/.test(form.child_name_kana)) found.push('よみは、ひらがなで入力してください');
-    if (!form.birth_date) found.push('生年月日を入力してください');
-    else if (form.birth_date > today()) found.push('生年月日に未来日は指定できません');
+    // 必須項目の欠落は、どの項目でも同じ文を1つだけ示す（基本設計書「メッセージ一覧」(4-12)「必須項目の欠落」）
+    const empty = [
+      !form.child_id.trim() && 'child_id', !form.child_name.trim() && 'child_name',
+      !form.child_name_kana.trim() && 'child_name_kana', !form.birth_date && 'birth_date',
+    ].filter((k): k is string => !!k);
+    setMissing(empty);
+    if (empty.length > 0) found.push(MSG.inputRequired);
+    if (form.child_name_kana.trim() && !/^[ぁ-ゖー 　]*$/.test(form.child_name_kana)) found.push('よみは、ひらがなで入力してください');
+    if (form.birth_date && form.birth_date > today()) found.push(MSG.birthFuture);
     form.allergies.forEach((a) => {
       if (a.target_food.trim() && (!a.symptom.trim() || !a.response.trim())) {
         found.push(`アレルギー「${a.target_food.trim()}」の症状と対応を入力してください`);
@@ -152,14 +158,14 @@ export default function ChildInputScreen() {
       <section className="card">
         <div className="stack">
           <Field label="園児ID" required>
-            <input type="text" value={form.child_id} disabled={mode === 'edit'}
+            <input type="text" value={form.child_id} disabled={mode === 'edit'} aria-invalid={missing.includes('child_id') || undefined}
               onChange={(e) => set('child_id', e.target.value)} />
           </Field>
           {mode === 'create' && (
             <div className="muted">使われている番号の次を入れてあります。園で決めた番号があれば書き換えてください。</div>
           )}
           <Field label="氏名" required>
-            <input type="text" value={form.child_name} onChange={(e) => set('child_name', clipChars(e.target.value, 50))} />
+            <input type="text" value={form.child_name} aria-invalid={missing.includes('child_name') || undefined} onChange={(e) => set('child_name', clipChars(e.target.value, 50))} />
           </Field>
           {/*
             残りの文字数を入力欄に示す。数え方は符号位置（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310）。
@@ -167,7 +173,7 @@ export default function ChildInputScreen() {
           */}
           <div className="muted">残り {charsLeft(form.child_name, 50)} 文字</div>
           <Field label="よみ" required>
-            <input type="text" value={form.child_name_kana} placeholder="ひらがなで入力"
+            <input type="text" value={form.child_name_kana} placeholder="ひらがなで入力" aria-invalid={missing.includes('child_name_kana') || undefined}
               onChange={(e) => set('child_name_kana', clipChars(e.target.value, 50))} />
           </Field>
           <div className="muted">残り {charsLeft(form.child_name_kana, 50)} 文字</div>
@@ -178,7 +184,7 @@ export default function ChildInputScreen() {
             <div className="muted">連絡帳やメモでふだん呼んでいる名前（例：たっくん、ゆいちゃん）。ほかのお子さんの名前の注意と、AI へ送る前の置き換えに使います。</div>
           </Field>
           <Field label="生年月日" required>
-            <input type="date" value={form.birth_date} max={today()}
+            <input type="date" value={form.birth_date} max={today()} aria-invalid={missing.includes('birth_date') || undefined}
               onChange={(e) => set('birth_date', e.target.value)} />
           </Field>
           <Field label="性別" required>

@@ -80,7 +80,7 @@ describe('招待コード', () => {
     await expect(api.signUpGuardian({
       code, email: 'suzuki@hoiku.example.jp', password: 'kubota-pass-5678',
       guardian_name: '重複 太郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
-    })).rejects.toThrow('すでに登録されています');
+    })).rejects.toThrow('このメールアドレスは既に登録されています。');
   });
 });
 

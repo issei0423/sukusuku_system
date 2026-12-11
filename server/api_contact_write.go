@@ -139,8 +139,14 @@ func (a *app) handleSaveHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	childID := r.PathValue("childID")
+	// 保護者だけの経路を職員が呼んだときは、保護者だけの経路の文で断る
+	// （詳細設計書「本書で足す文言」(4-1 (6))「保護者だけの経路を職員が呼んだ」）
+	if !u.isGuardian() {
+		writeForbidden(w, msgGuardianOnly)
+		return
+	}
 	acc := a.contactAccess(u, childID)
-	if !u.isGuardian() || !acc.Read {
+	if !acc.Read {
 		writeForbidden(w, msgContactForbidden)
 		return
 	}

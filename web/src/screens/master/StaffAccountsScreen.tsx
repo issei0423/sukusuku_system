@@ -197,7 +197,10 @@ export default function StaffAccountsScreen() {
                   {/* ログインID（メールアドレス）は、表が箱に収まらないときだけ「@」の前で折る（見直し m7a-06） */}
                   <td className="list-wrap muted">{breakAtSign(r.account.email)}</td>
                   <td className="nowrap">{ROLE[r.account.role]}</td>
-                  <td className="nowrap">{r.className}</td>
+                  {/* 担当クラスの無い一般には「フリー」の印を付ける（図/画面詳細図「職員アカウント管理画面」(7-6) 項目4）。クラスが無いときの className は「―」 */}
+                  <td className="nowrap">
+                    {r.account.role === '2' && r.className === '―' ? <Tag label="フリー" className="tag-plain" /> : r.className}
+                  </td>
                   <td className="list-wrap">
                     <Tag label={ACCOUNT_STATUS[r.account.status]}
                       className={r.account.status === '1' ? 'tag-plain' : 'tag-draft'} />
@@ -272,14 +275,20 @@ export default function StaffAccountsScreen() {
             <Field label="担当クラス">
               <select value={form.class_id}
                 onChange={(e) => setForm({ ...form, class_id: e.target.value ? Number(e.target.value) : '' })}>
-                <option value="">割り当てない</option>
+                <option value="">割り当てない（フリー）</option>
                 {classesForUser.map((c) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
               </select>
             </Field>
-            {/* 一般で担当クラスが無いと、園児も日誌も見えない。発行の時点で知らせる（GitHub Issue #127） */}
+            {/*
+              一般で担当クラスを割り当てないと「フリー」になる。発行の時点で、できることとできないことを知らせる
+              （図/画面詳細図「職員アカウント管理画面」(7-6)「一般（保育士）で担当クラスを割り当てないときは「フリー」となり、
+              全クラスを閲覧のみで見られ、記録の作成・編集はできない（午睡チェックの開始・記録を除く）ことを、入力領域に示す」。
+              GitHub Issue #127）
+            */}
             {form.role === '2' && form.class_id === '' && (
               <Alert soft>
-                一般（保育士）で担当クラスを割り当てないと、この職員には園児・日誌・チャットが表示されません。
+                一般（保育士）で担当クラスを割り当てないと「フリー」になり、全クラスを閲覧のみで見られます。
+                記録の作成・編集はできません（午睡チェックの開始・記録を除く）。
               </Alert>
             )}
             <div className="muted">
@@ -325,7 +334,7 @@ export default function StaffAccountsScreen() {
             <Field label="担当クラス">
               <select value={editing.classId}
                 onChange={(e) => setEditing({ ...editing, classId: e.target.value ? Number(e.target.value) : '' })}>
-                <option value="">割り当てない</option>
+                <option value="">割り当てない（フリー）</option>
                 {classesForUser.map((c) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
               </select>
             </Field>

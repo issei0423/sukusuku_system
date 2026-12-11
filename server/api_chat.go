@@ -682,7 +682,7 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	// 編集と同じ上限（基本設計書「入力項目の制約値」(4-9)）。文字数は符号位置で数える（詳細設計書「検査の共通の規則」(4-1 (5))）
 	if tooLong(req.Body, 1000) {
-		writeErr(w, http.StatusBadRequest, "本文は1,000文字以内で入力してください")
+		writeErr(w, http.StatusBadRequest, "本文は1,000文字以内で入力してください。")
 		return
 	}
 	// 園全体は管理者のみが投稿できる。保護者は個人チャットのみ
@@ -810,7 +810,7 @@ func (a *app) handleEditMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tooLong(req.Body, 1000) {
-		writeErr(w, http.StatusBadRequest, "本文は1,000文字以内で入力してください")
+		writeErr(w, http.StatusBadRequest, "本文は1,000文字以内で入力してください。")
 		return
 	}
 
@@ -1344,11 +1344,11 @@ func (a *app) handleAddMisdeliveryRecord(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if strings.TrimSpace(req.Response) == "" {
-		writeErr(w, http.StatusBadRequest, "とった対応を入力してください")
+		writeErr(w, http.StatusBadRequest, msgMisdeliveryResponseRequired)
 		return
 	}
 	if tooLong(req.Response, 1000) {
-		writeErr(w, http.StatusBadRequest, "とった対応は1,000文字以内で入力してください")
+		writeErr(w, http.StatusBadRequest, "とった対応は1,000文字以内で入力してください。")
 		return
 	}
 	// 発生日時は必須（図/画面詳細図.md「誤送信対応記録画面（管理者）」(4-4) 項目3）。

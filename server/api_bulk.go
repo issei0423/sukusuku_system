@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -100,11 +101,27 @@ func (a *app) parseChildCsv(text string) ([]string, []CsvRow, error) {
 	// 同じ氏名・生年月日の行が、このファイルの何行目に先に出たか。重ねて登録していないかを知らせる（GitHub Issue #144 の 2）
 	seenPerson := map[string]int{}
 	rows := make([]CsvRow, 0, len(lines))
+	// 園児IDが空欄の行に振る番号の起点。使われている番号（登録済みと、このファイルに書かれたもの）のうち最大のもの
+	// （基本設計書「取込項目と書式」(4-4)：園児IDは任意。空欄なら、使われている番号の次を振る）
+	lastNumber := a.maxChildNumber()
+	for _, line := range lines {
+		if first, _, _ := strings.Cut(line, ","); childNumberOf(strings.TrimSpace(first)) > lastNumber {
+			lastNumber = childNumberOf(strings.TrimSpace(first))
+		}
+	}
 
 	for i, line := range lines {
 		values := strings.Split(line, ",")
 		for j := range values {
 			values[j] = strings.TrimSpace(values[j])
+		}
+		// 生年月日は 2024-05-20 でも 2024/05/20 でも受ける（基本設計書「取込項目と書式」(4-4)）。以降は ISO の形にそろえて扱う
+		if len(values) >= 4 && slashDateRe.MatchString(values[3]) {
+			values[3] = strings.ReplaceAll(values[3], "/", "-")
+		}
+		if len(values) >= 6 && values[0] == "" {
+			lastNumber++
+			values[0] = childIDOf(lastNumber)
 		}
 		row := CsvRow{Line: i + 1, Values: values}
 
@@ -117,8 +134,6 @@ func (a *app) parseChildCsv(text string) ([]string, []CsvRow, error) {
 			errs = append(errs, "列が足りません（園児ID,氏名,氏名かな,生年月日,性別,クラス名,平熱）")
 		} else {
 			switch {
-			case values[0] == "":
-				errs = append(errs, "園児IDが空です")
 			case tooLong(values[0], childIDMaxLength):
 				errs = append(errs, "園児IDは20文字以内で入力してください")
 			case seen[values[0]]:
@@ -141,13 +156,17 @@ func (a *app) parseChildCsv(text string) ([]string, []CsvRow, error) {
 			case !validBirthDate(values[3]):
 				errs = append(errs, "生年月日の形式が正しくありません。YYYY-MM-DD の形で、実在する日付を入力してください")
 			case values[3] > today():
-				errs = append(errs, "生年月日に未来日は指定できません")
+				errs = append(errs, msgBirthFuture)
 			}
 			if _, ok := csvSexCode(values[4]); !ok {
-				errs = append(errs, "性別は 男・女・未回答（または 1:男 2:女 9:未回答）で入力してください")
+				if values[4] == "" {
+					errs = append(errs, msgCsvSexBlank)
+				} else {
+					errs = append(errs, "性別は 男・女・未回答（または 1:男 2:女 9:未回答）で入力してください")
+				}
 			}
 			if !a.classExists(values[5]) {
-				errs = append(errs, "クラス名が見つかりません")
+				errs = append(errs, msgCsvClassNotFound)
 			}
 			if len(values) > 6 && values[6] != "" {
 				f, e := strconv.ParseFloat(values[6], 64)
@@ -195,6 +214,42 @@ func (a *app) parseChildCsv(text string) ([]string, []CsvRow, error) {
 		rows = append(rows, row)
 	}
 	return csvHeader, rows, nil
+}
+
+// slashDateRe は CSV の生年月日の別の書き方（2024/05/20）
+var slashDateRe = regexp.MustCompile(`^\d{4}/\d{2}/\d{2}$`)
+
+// childNumberOf は「C」に数字が続く園児IDの番号を返す。その形でなければ 0
+func childNumberOf(childID string) int {
+	rest, ok := strings.CutPrefix(childID, "C")
+	if !ok || rest == "" || len(rest) > 9 {
+		return 0
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// childIDOf は番号から園児IDを作る（C001 の形。画面の園児情報入力の初期値と同じ）
+func childIDOf(n int) string { return fmt.Sprintf("C%03d", n) }
+
+// maxChildNumber は登録済みの園児IDの番号のうち最大のもの。無ければ 0
+func (a *app) maxChildNumber() int {
+	rows, err := a.db.Query(`SELECT child_id FROM m_child`)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	top := 0
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil && childNumberOf(id) > top {
+			top = childNumberOf(id)
+		}
+	}
+	return top
 }
 
 func (a *app) childExists(childID string) bool {

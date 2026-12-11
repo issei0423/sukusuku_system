@@ -13,6 +13,7 @@ import { api } from '../../api/client';
 import { Loading, ErrorBox, Empty, Field, Alert, Modal, Radios } from '../../components/ui';
 import { formatMDHM } from '../../api/util';
 import { CloseIcon, SaveIcon } from '../../components/icons';
+import { MSG } from '../../messages';
 
 export default function MisdeliveryScreen() {
   const { user } = useSession();
@@ -26,6 +27,13 @@ export default function MisdeliveryScreen() {
   const [occurredAt, setOccurredAt] = useState('');
   const [error, setError] = useState<string | null>(null);
   /*
+   * とった対応が空のときの誤り。「記録する」を押せなくするだけにせず、押したら欄の近くに文を出す
+   * （要決定事項 285 を決めたこと。docs の ナレッジ/決定事項.md 2026-12-11。文は詳細設計書「本書で足す文言」(4-1 (6)) の
+   * 「誤送信として記録するのに、とった対応が空」）
+   */
+  const [responseError, setResponseError] = useState<string | null>(null);
+  const responseBox = useRef<HTMLTextAreaElement>(null);
+  /*
    * 記録している間は「記録する」を押せなくし、続けて押しても2件にしない（GitHub Issue #303。詳細設計書「押したときの処理の型」(2-0 (2))）。
    * 押せなくなるのは描き直しのあとなので、その前に届いた2回目は saving で止める
    */
@@ -38,10 +46,16 @@ export default function MisdeliveryScreen() {
     setResponse('');
     setOccurredAt(p.sent_at.slice(0, 16));
     setError(null);
+    setResponseError(null);
   };
 
   const save = async () => {
     if (!target || wasRead === null || !occurredAt || saving.current) return;
+    if (!response.trim()) {
+      setResponseError(MSG.misdeliveryResponseRequired);
+      responseBox.current?.focus();
+      return;
+    }
     saving.current = true;
     setBusy(true);
     setError(null);
@@ -128,7 +142,7 @@ export default function MisdeliveryScreen() {
         <Modal title="誤送信への対応を記録する" onClose={() => setTarget(null)} returnWithin={['tr', 'section']}
           footer={<>
             <button onClick={() => setTarget(null)}><CloseIcon />やめる</button>
-            <button className="btn-primary" onClick={save} disabled={busy || !occurredAt || wasRead === null || !response.trim()} aria-busy={busy}><SaveIcon />記録する</button>
+            <button className="btn-primary" onClick={save} disabled={busy || !occurredAt || wasRead === null} aria-busy={busy}><SaveIcon />記録する</button>
           </>}>
           <div className="stack">
             {error && <Alert>{error}</Alert>}
@@ -153,9 +167,12 @@ export default function MisdeliveryScreen() {
               </Alert>
             )}
             <Field label="とった対応" required>
-              <textarea value={response} onChange={(e) => setResponse(e.target.value)} maxLength={1000}
+              <textarea ref={responseBox} value={response} maxLength={1000}
+                onChange={(e) => { setResponse(e.target.value); setResponseError(null); }}
+                aria-invalid={responseError ? true : undefined}
                 placeholder="いつ取り消したか、相手へ何を連絡したか、送り直したかを書いてください" />
             </Field>
+            {responseError && <Alert>{responseError}</Alert>}
             {/*
               * システムは判断をしない。連絡したことと、園が判断したことを、とった対応に書かせる
               * （画面詳細図「誤送信対応記録画面（管理者）」(4-4) 項目8。要件定義書「チャットツール」(4-4) の誤送信の扱い。

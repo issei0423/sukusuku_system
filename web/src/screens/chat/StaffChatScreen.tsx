@@ -395,7 +395,7 @@ export default function StaffChatScreen() {
                   placeholder="メッセージを入力" style={{ minHeight: 70 }} />
                 {/* 残りの文字数を入力欄に示す（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310） */}
                 <div className="muted">残り {charsLeft(text, 1000)} 文字</div>
-                {[...text].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください</div>}
+                {[...text].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください。</div>}
                 <div className="row-end">
                   <button onClick={() => alert('添付はモックでは未実装です')}><AttachIcon />添付</button>
                   <button className="btn-primary" onClick={() => send()} disabled={busy || !text.trim() || [...text].length > 1000} aria-busy={busy}><SendIcon />送信</button>
@@ -642,7 +642,7 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, onR
             <textarea ref={editor} value={draft} onChange={(e) => setDraft(e.target.value)}
               rows={4} style={{ width: '100%', boxSizing: 'border-box' }} />
             <div className="muted">残り {charsLeft(draft, 1000)} 文字</div>
-            {[...draft].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください</div>}
+            {[...draft].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください。</div>}
             {editError && <div className="weak">{editError}</div>}
             <div className="row-end" style={{ marginTop: 4 }}>
               <button className="btn-sm" onClick={cancelEdit}>やめる</button>

@@ -44,17 +44,11 @@ func (a *app) handleSaveChild(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.ChildID) == "" {
-		writeErr(w, http.StatusBadRequest, "園児IDを入力してください")
-		return
-	}
-	if strings.TrimSpace(in.ChildName) == "" {
-		writeErr(w, http.StatusBadRequest, "氏名を入力してください")
-		return
-	}
-	// 【仮置き】よみを必須とする。一覧の並びと検索がよみに頼っているため（GitHub Issue #119）
-	if strings.TrimSpace(in.ChildNameKana) == "" {
-		writeErr(w, http.StatusBadRequest, "よみを入力してください")
+	// 必須項目の欠落は、どの項目でも同じ文（基本設計書「メッセージ一覧」(4-12)「必須項目の欠落」）。
+	// 【仮置き】よみを必須とする。一覧の並びと検索がよみに頼っているため（GitHub Issue #119）。生年月日の空もここで断る
+	if strings.TrimSpace(in.ChildID) == "" || strings.TrimSpace(in.ChildName) == "" ||
+		strings.TrimSpace(in.ChildNameKana) == "" || strings.TrimSpace(in.BirthDate) == "" {
+		writeErr(w, http.StatusBadRequest, msgInputRequired)
 		return
 	}
 	if tooLong(in.ChildName, 50) || tooLong(in.ChildNameKana, 50) {
@@ -81,8 +75,8 @@ func (a *app) handleSaveChild(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 生年月日は月齢算出の唯一の根拠。未来日不可（基本設計書 5-3）
-	if in.BirthDate == "" || in.BirthDate > today() {
-		writeErr(w, http.StatusBadRequest, "生年月日に未来日は指定できません")
+	if in.BirthDate > today() {
+		writeErr(w, http.StatusBadRequest, msgBirthFuture)
 		return
 	}
 

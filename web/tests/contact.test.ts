@@ -177,7 +177,8 @@ describe('家庭から→確認しました（詳細設計書「家庭から」(
     await expect(send({ pickup_type: '2', pickup_person: '祖母' })).rejects.toThrow(MSG.pickupRequired);
     await expect(send({ pickup_type: '2', pickup_person: 'あ'.repeat(51), pickup_time: '17:00' })).rejects.toThrow(MSG.pickupPersonTooLong);
     await expect(send({ message: 'あ'.repeat(501) })).rejects.toThrow(MSG.homeMessageTooLong);
-    await expect(api.saveHome(teacher, 'C001', { ...emptyHome, breakfast: '1' })).rejects.toThrow(MSG.contactForbidden);
+    // 保護者だけの経路を職員が呼んだ（詳細設計書「本書で足す文言」(4-1 (6))。受け入れテスト 08-016）
+    await expect(api.saveHome(teacher, 'C001', { ...emptyHome, breakfast: '1' })).rejects.toThrow(MSG.guardianOnly);
     await expect(api.saveHome(misakiGuardian, 'C001', { ...emptyHome, breakfast: '1' })).rejects.toThrow(MSG.contactForbidden);
 
     const before = await api.staffSummary(teacher);
