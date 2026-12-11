@@ -470,6 +470,8 @@ test.describe('サーバA（通常）：一時パスワードとパスワード�
     await w.page.getByLabel(/新しいパスワード（確認）/).fill(casePassword('01-020-guardian-new'));
     await w.page.getByRole('button', { name: '変更する' }).click();
     await expect.soft(w.page.getByRole('heading', { name: 'パスワードの変更' }), '③ 保護者').toBeVisible();
+    // 保存の通信（/api/password）が終わる前にログアウトを押すと、「保存していない入力があります」の確認が出る。職員の分と同じに、変更した旨を待ってから進む
+    await expect.soft(w.page.getByText(/変更しました|変えました/).first(), '③ 保護者：変更した旨').toBeVisible();
     await logoutGuardian(w.page);
     await loginWith(w.page, 'guardian', g.email, casePassword('01-020-guardian-new'));
     await expect.soft(todayRegion(w.page, g.childName), '④ 保護者').toBeVisible();
