@@ -117,7 +117,8 @@ describe('保護者の共通レイアウト', () => {
     const drawer = await screen.findByRole('dialog', { name: 'メニュー' });
     expect(within(drawer).getByRole('button', { name: 'メニューを閉じる' })).toBeTruthy();
     // 詳細設計書「保護者のメニュー」(2-15 (1)) の項目：ホーム・連絡帳・成長の記録・チャット・お知らせ（園児が1人なので「連絡帳」）
-    await waitFor(() => expect(within(drawer).getByRole('link', { name: '園からの日誌' })).toBeTruthy());
+    // 園児ごとの項目は、保護者ホームの区画を読んだあとに出る
+    await waitFor(() => expect(within(drawer).getByRole('link', { name: '連絡帳' })).toBeTruthy());
     for (const name of ['ホーム', '連絡帳', '成長の記録', 'チャット・お知らせ', '行事カレンダー', '園からの日誌', 'パスワードの変更', '利用規約']) {
       expect(within(drawer).getByRole('link', { name })).toBeTruthy();
     }
