@@ -54,6 +54,14 @@ GitHub Actions と本番の VM の決まりは、ハーネスとは別に `AGENT
 
 Claude Code の `/usage` で、5時間枠・7日枠の使用率が見られる。重い版を使う前と途中で見る。
 
+## 手元の CI の道具（`scripts/`）
+
+ハーネスを入れているかどうかに関わらず、だれでも使える。
+
+- `scripts/local-ci.sh`：`ci.yml` と同じ確かめを手元で全部回す（`bash agent-harness/scripts/local-ci.sh <worktree> <ログの置き場>`。使い方は `AGENTS.md`「GitHub Actions と本番の VM」）
+- `scripts/heavy.sh`：重いコマンド（`npm test`・ビルド・Playwright など）を、PC の中で1つずつ回す鍵（`bash agent-harness/scripts/heavy.sh npm --prefix web test`）
+- API キーで係を動かす仕組み（`api-agent`）は、使わないので片付けた（#478）
+
 ## もとのハーネスとの違い
 
 メンバーの1人が自分用に使っているハーネスから、みんなで使える部分だけを抜いた。作った人だけの決まり（PR のマージを任せること、Discord から届いた依頼の扱い、ステータスラインから予算を読むスクリプト）は入れていない。代わりに、重い版には係の数の上限を置いた。

@@ -2,9 +2,9 @@
 # 重いコマンド（npm ci・npm test・vitest・build・go test・Playwright・手元の CI）を、PC の中で1つずつ回すための鍵。
 # この PC はメモリが少なく、2つ同時に回すとテストが時間切れで落ちる（2026-10-22）。
 #
-# 使い方: bash heavy.sh <コマンド…>   （例: bash heavy.sh npm --prefix web test）
+# 使い方: bash agent-harness/scripts/heavy.sh <コマンド…>   （例: bash agent-harness/scripts/heavy.sh npm --prefix web test）
 #
-# 鍵の置き場は、OS の一時フォルダの決まった名前（sukusuku-heavy.lock）。api-agent・Claude Code の係・頭役が同じ鍵を使う。
+# 鍵の置き場は、OS の一時フォルダの決まった名前（sukusuku-heavy.lock）。Claude Code の係・頭役が同じ鍵を使う。
 # 変えるときは環境変数 SUKUSUKU_HEAVY_LOCK にパスを置く。待つ上限（秒）は SUKUSUKU_HEAVY_WAIT（既定 2400）。
 # 自分が取った鍵だけを外す（who の1語めが自分の印のときだけ）。
 # ただし、持ち主のプロセスが居なくなった鍵（SIGKILL や Windows の TerminateProcess で trap が走らずに残ったもの）は、

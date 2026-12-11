@@ -17,10 +17,10 @@ npm run test:acceptance:check       # 型検査と、ケースの並びの確か
 npm run test:acceptance             # 全部。画面とサーバのビルドから始まる
 ```
 
-この PC では、重いコマンドは鍵を通す（テスト仕様書の決まり「重いコマンドは鍵を通す」）。`test:acceptance` は画面のビルドと Playwright を回すので重い。
+この PC では、重いコマンドは鍵を通す（テスト仕様書の決まり「重いコマンドは鍵を通す」）。`test:acceptance` は画面のビルドと Playwright を回すので重い。リポジトリの直下から回す。
 
 ```sh
-bash /c/Users/calif/sukusuku-worktrees/agent-runner/agent-harness/api-agent/scripts/heavy.sh npm --prefix web run test:acceptance
+bash agent-harness/scripts/heavy.sh npm --prefix web run test:acceptance
 ```
 
 | したいこと | 書き方（bash。PowerShell は `$env:名前='値'` を先に置く） |

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # CI（.github/workflows/ci.yml）のジョブと同じ確かめを、worktree の上で1つずつ回す。
 # GitHub Actions が課金で動かないあいだ、マージの前の確かめの代わりにする（2026-10-21〜）。
-# 重いので、heavy.sh の鍵を通して呼ぶ：bash heavy.sh bash local-ci.sh <worktree> <ログの置き場>
+# 重いので、heavy.sh の鍵を通して呼ぶ：bash agent-harness/scripts/heavy.sh bash agent-harness/scripts/local-ci.sh <worktree> <ログの置き場>
 #
 # 結果は <ログの置き場>/result.txt に1行ずつ（head=<sha>、<名前>=ok|FAIL…）。最後まで回ったら done=yes。
-# 途中で止まった（done=yes が無い）結果は、通ったことにしない（src/shell.ts の parseCiResult）。
+# 途中で止まった（done=yes が無い）結果は、通ったことにしない。
 set -u
 wt="$1"; out="$2"; mkdir -p "$out"
 res="$out/result.txt"; : > "$res"
