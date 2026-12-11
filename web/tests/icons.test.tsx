@@ -116,13 +116,10 @@ describe('保護者の共通レイアウト', () => {
     fireEvent.click(menuButton);
     const drawer = await screen.findByRole('dialog', { name: 'メニュー' });
     expect(within(drawer).getByRole('button', { name: 'メニューを閉じる' })).toBeTruthy();
-    // メニューは、たまに使うものだけ。毎日開く4つの行き先（きょう・連絡帳・成長・チャット）は下のタブへ移した
+    // 詳細設計書「保護者のメニュー」(2-15 (1)) の項目：ホーム・連絡帳・成長の記録・チャット・お知らせ（園児が1人なので「連絡帳」）
     await waitFor(() => expect(within(drawer).getByRole('link', { name: '園からの日誌' })).toBeTruthy());
-    for (const name of ['行事カレンダー', '園からの日誌', 'パスワードの変更', '利用規約']) {
+    for (const name of ['ホーム', '連絡帳', '成長の記録', 'チャット・お知らせ', '行事カレンダー', '園からの日誌', 'パスワードの変更', '利用規約']) {
       expect(within(drawer).getByRole('link', { name })).toBeTruthy();
-    }
-    for (const name of [/ホーム|きょう/, /成長/, /チャット/, /連絡帳/]) {
-      expect(within(drawer).queryByRole('link', { name })).toBeNull();
     }
     expect(within(drawer).getByRole('button', { name: 'お子さまの追加' })).toBeTruthy();
     expect(within(drawer).getByRole('button', { name: 'ログアウト' })).toBeTruthy();

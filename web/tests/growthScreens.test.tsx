@@ -147,7 +147,7 @@ describe('成長の記録画面（保護者）', () => {
 });
 
 describe('入口（保護者ホームの区画・メニュー）', () => {
-  it('下のタブ「成長」から、いま見ているお子さまの成長の記録へ行く。きょう測ったものがあれば「新着」の字を添える。メニューには置かない', async () => {
+  it('下のタブ「成長」から、いま見ているお子さまの成長の記録へ行く。きょう測ったものがあれば「新着」の字を添える。メニューにも「成長の記録」を置く', async () => {
     open('/guardian', guardian);
     await screen.findByRole('region', { name: '西田 太郎さんのきょう' }, { timeout: 3000 });
     const tabs = screen.getByRole('navigation', { name: '主な画面' });
@@ -156,7 +156,8 @@ describe('入口（保護者ホームの区画・メニュー）', () => {
     expect(within(tabs).getByRole('link', { name: /成長/ }).textContent).toContain('新着');
     fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }));
     const menu = screen.getByRole('dialog', { name: 'メニュー' });
-    expect(within(menu).queryByRole('link', { name: /成長/ })).toBeNull();
+    // 詳細設計書「保護者のメニュー」(2-15 (1))：園児が1人なら「成長の記録」。画面詳細図「保護者（スマートフォン）」(1-2) 項目14
+    expect(within(menu).getByRole('link', { name: '成長の記録' }).getAttribute('href')).toBe('/guardian/growth/C001');
   });
 });
 
