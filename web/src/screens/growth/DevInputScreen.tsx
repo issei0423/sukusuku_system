@@ -212,7 +212,8 @@ export default function DevInputScreen() {
           <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
           前回の記録と並べて表示する
         </label>
-        {previous.data && (
+        {/* 前回の記録の領域（前回の実施日・月齢と項目ごとの変化）。「並べて表示する」を外すと、実施日・月齢も含めて消える（画面詳細図 6-2 項目7・8） */}
+        {compare && previous.data && (
           <div className="muted" style={{ marginTop: 4 }}>
             前回：{formatYMD(previous.data.check.checked_on)}
             （{formatAge(c.birth_date, previous.data.check.checked_on)}）

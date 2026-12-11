@@ -81,6 +81,21 @@ describe('下書きの開き直し（#306）', () => {
   });
 });
 
+describe('前回の記録と並べて表示する（画面詳細図 6-2 項目7・8）', () => {
+  it('外すと、前回の実施日・月齢も消える。入れると戻る', async () => {
+    // 西田 太郎（C001）には確定した前回の記録がある
+    open('/staff/growth/dev/C001');
+    await dateBox();
+    const toggle = (await screen.findByRole('checkbox', { name: '前回の記録と並べて表示する' }, { timeout: 3000 })) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    await waitFor(() => expect(document.body.textContent).toMatch(/前回：\d{4}\/\d{2}\/\d{2}/), { timeout: 3000 });
+    fireEvent.click(toggle);
+    expect(document.body.textContent).not.toMatch(/前回：\d{4}\/\d{2}\/\d{2}/);
+    fireEvent.click(toggle);
+    expect(document.body.textContent).toMatch(/前回：\d{4}\/\d{2}\/\d{2}/);
+  });
+});
+
 describe('保護者へのひとこと：定型文と宛先（#270 の 1）', () => {
   it('「定型文」で「園から」の候補を選ぶと、欄の終わりへ足す', async () => {
     open('/staff/growth/dev/C001');
