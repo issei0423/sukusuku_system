@@ -773,13 +773,15 @@ export const authApi = {
    * @param entrance 開いた入口。保護者用トップと職員用トップは同じ様式で入口だけが異なる（画面詳細図 2-1）
    */
   async login(email: string, password: string, entrance: 'staff' | 'guardian'): Promise<SessionUser> {
+    // ログインIDが空のときは、照合せず、失敗の回数にも数えない（図/画面詳細図 (2-1) 項目2「入力：必須」。server/api_auth.go と同じ）
+    if (!email.trim()) return fail(JSON.stringify({ kind: 'login_id_required' } satisfies LoginError));
     const a = db.accounts.find((x) => x.email === email);
     const max = settingNumber('auth.max_failed_login', 5);
 
     if (!a) {
       /*
        * 存在しないログインIDへの失敗も、実在のアカウントと同じように数えてロックする。存在しないIDだけ
-       * 「残り 5 回」のまま減らないと、それで有無が分かるため（GitHub Issue #159 の 5。server/attempts.go の
+       * ロックしないと、ロックの有無で有無が分かるため（GitHub Issue #159 の 5。残りの試行回数は、どちらにも示さない。#454。server/attempts.go の
        * unknownFailed と同じ）。送信元ごとの上限（#236 の 6）はモックに送信元が無いため持たない
        */
       const key = email.toLowerCase();
@@ -793,7 +795,7 @@ export const authApi = {
         u.lockedUntil = fromNowMinutes(settingNumber('auth.lock_minutes', 30));
         return fail(JSON.stringify({ kind: 'locked', until: u.lockedUntil } satisfies LoginError));
       }
-      return fail(JSON.stringify({ kind: 'credential', remaining: max - u.count } satisfies LoginError));
+      return fail(JSON.stringify({ kind: 'credential' } satisfies LoginError));
     }
 
     if (a.locked_until && a.locked_until > now()) {
@@ -814,7 +816,7 @@ export const authApi = {
         return fail(JSON.stringify({ kind: 'locked', until: a.locked_until } satisfies LoginError));
       }
       log(a.account_id, '7', '2', 'm_account', a.account_id, null, null, `ログインに失敗（${attempt}）`);
-      return fail(JSON.stringify({ kind: 'credential', remaining: max - a.failed_login_count } satisfies LoginError));
+      return fail(JSON.stringify({ kind: 'credential' } satisfies LoginError));
     }
 
     // 停止の判定は、パスワードの照合のあとに行う。照合より前に行うと、パスワードを知らない人にも

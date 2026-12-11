@@ -11,6 +11,7 @@ import PublicLayout from '../../layouts/PublicLayout';
 import { Field, Alert } from '../../components/ui';
 import { useSession } from '../../session';
 import { api } from '../../api/client';
+import { authMessages } from '../../api/authMessages';
 import type { LoginError } from '../../api/client';
 import DemoAccounts from './DemoAccounts';
 import QuickLogin from './QuickLogin';
@@ -21,7 +22,8 @@ export default function TopScreen({ entrance }: { entrance: 'staff' | 'guardian'
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
+  // 初期値は、職員用トップはオフ（共有端末のため）、保護者用トップはオン（図/画面詳細図 (2-1) 項目4）
+  const [remember, setRemember] = useState(entrance === 'guardian');
   const [error, setError] = useState<LoginError | null>(null);
   const [busy, setBusy] = useState(false);
   // ログイン中にサーバがセッションを切ったため、ここへ戻されたとき（App.tsx。GitHub Issue #159）
@@ -52,7 +54,7 @@ export default function TopScreen({ entrance }: { entrance: 'staff' | 'guardian'
       else navigate(u.role === '3' ? '/guardian' : '/staff');
     } catch (err) {
       try { setError(JSON.parse((err as Error).message) as LoginError); }
-      catch { setError({ kind: 'credential', remaining: 0 }); }
+      catch { setError({ kind: 'credential' }); }
     } finally {
       setBusy(false);
     }
@@ -80,7 +82,7 @@ export default function TopScreen({ entrance }: { entrance: 'staff' | 'guardian'
         </label>
 
         {sessionEnded && !error && <Alert soft>ログインの状態が切れました。もう一度ログインしてください。</Alert>}
-        {error && <LoginErrorView error={error} entrance={entrance}
+        {error && <LoginErrorView error={error}
           onLogout={() => { setError(null); void logout(); }} />}
 
         <button className="btn-primary btn-block" type="submit" disabled={busy}>
@@ -137,13 +139,13 @@ export function LoggedInNotice({ onLoggedOut }: { onLoggedOut?: () => void }) {
 }
 
 /** 誤った系統でのログインは成立させず、正しい入口を案内する（画面詳細図 2-1） */
-function LoginErrorView({ error, entrance, onLogout }: {
-  error: LoginError; entrance: 'staff' | 'guardian'; onLogout: () => void;
+function LoginErrorView({ error, onLogout }: {
+  error: LoginError; onLogout: () => void;
 }) {
   if (error.kind === 'wrong_entrance') {
     return (
       <Alert>
-        このアカウントは{entrance === 'staff' ? '保護者用' : '職員用'}の入口からログインしてください。
+        {authMessages.wrongEntrance}
         {' '}
         <Link to={error.correct === 'staff' ? '/staff-top' : '/'}>
           {error.correct === 'staff' ? '職員用トップへ' : '保護者用トップへ'}
@@ -152,14 +154,14 @@ function LoginErrorView({ error, entrance, onLogout }: {
     );
   }
   if (error.kind === 'locked') {
-    return <Alert>ログインを一定回数以上まちがえたため、アカウントをロックしました。しばらく時間をおくと、もう一度ログインできます。お急ぎのときは、園の管理者へご連絡ください。</Alert>;
+    return <Alert>{authMessages.locked}</Alert>;
   }
   if (error.kind === 'suspended') {
-    return <Alert>このアカウントは停止されています。園の管理者へご連絡ください。</Alert>;
+    return <Alert>{authMessages.suspended}</Alert>;
   }
-  // 文言は基本設計書「メッセージ一覧」(4-9)「一時パスワードの期限切れ」による（GitHub Issue #159）
+  // 文言は基本設計書「メッセージ一覧」(4-12)「一時パスワードの期限切れ」による（GitHub Issue #159）
   if (error.kind === 'temp_expired') {
-    return <Alert>一時パスワードの有効期限が切れています。管理者へご連絡ください。</Alert>;
+    return <Alert>{authMessages.tempExpired}</Alert>;
   }
   /*
    * ログインより前に開いておいた別のタブから送ったとき。サーバは新しいログインを成立させず、
@@ -180,5 +182,8 @@ function LoginErrorView({ error, entrance, onLogout }: {
   if (error.kind === 'too_many_attempts') {
     return <Alert>失敗が続いたため、しばらく受け付けを止めています。時間をおいてからお試しください。</Alert>;
   }
-  return <Alert>ログインIDまたはパスワードが違います（残り {error.remaining} 回）</Alert>;
+  // 残りの試行回数は示さない（authMessages.ts）
+  // ログインIDが空のときは、認証の失敗とは別の文で必須の旨を示す（サーバ・モックが返す。図/画面詳細図 (2-1) 項目2「入力：必須」。【仮置き】文言は web/仮置き値.md。GitHub Issue #454）
+  if (error.kind === 'login_id_required') return <Alert>{authMessages.loginIdRequired}</Alert>;
+  return <Alert>{authMessages.loginFailed}</Alert>;
 }

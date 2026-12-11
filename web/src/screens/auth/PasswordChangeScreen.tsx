@@ -11,6 +11,7 @@ import PublicLayout from '../../layouts/PublicLayout';
 import { Field, Alert } from '../../components/ui';
 import { useSession } from '../../session';
 import { api } from '../../api/client';
+import { authMessages } from '../../api/authMessages';
 import { useUnsavedInput } from '../../unsavedInput';
 import { SaveIcon, LogoutIcon } from '../../components/icons';
 
@@ -80,7 +81,7 @@ export default function PasswordChangeScreen({ forced }: { forced?: boolean }) {
       {/* 誤りではないので知らせの帯にする。変えるまでほかの機能が使えないことは、開いたときに読み上げる（alert のまま。見直し m7a-02） */}
       {forced && (
         <Alert soft role="alert">
-          一時パスワードでログインしています。パスワードを変更するまで、ほかの機能は利用できません。
+          一時パスワードでログインしています。{authMessages.passwordChangeFirst}
         </Alert>
       )}
       {done && !forced && <Alert soft>パスワードを変更しました。</Alert>}
@@ -95,9 +96,9 @@ export default function PasswordChangeScreen({ forced }: { forced?: boolean }) {
       <Field label="新しいパスワード（確認）" required>
         <input type="password" value={next2} autoComplete="new-password" onChange={(e) => setNext2(e.target.value)} />
       </Field>
-      {/* 8〜128文字。文字種の組み合わせは求めない（基本設計書「入力項目の制約値」(4-9)）。
-          よく使われるパスワードは拒否する（同「パスワードの要件」(6-3)。GitHub Issue #159） */}
-      <div className="muted">8〜128文字で入力してください。文字の種類の組み合わせは問いません。よく使われるパスワード（password など）は使えません。</div>
+      {/* 入力する前に条件を示す。案内は「8文字以上。文字の種類の組み合わせは問わない」（図/画面詳細図「パスワード変更画面」(2-4) 項目5と注、
+          基本設計書「入力項目の制約値」(4-12)）。よく使われるパスワードは拒否する（同「パスワードの要件」(6-3)。GitHub Issue #159） */}
+      <div className="muted">8文字以上。文字の種類の組み合わせは問わない。よく使われるパスワード（password など）は使えません。</div>
       <button className="btn-primary btn-block" type="submit" disabled={busy}><SaveIcon />変更する</button>
       {forced && (
         <button type="button" className="btn-block" disabled={busy} onClick={logoutWithoutChange}><LogoutIcon />変更せずログアウトする</button>

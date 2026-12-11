@@ -17,8 +17,8 @@ import (
  *    数えるのは失敗だけにする。園内の端末が同じ IP から出るとき、朝に職員がそろってログインしても止めないため。
  *
  * 2. 存在しないログインIDへの失敗も、実在のアカウントと同じように数え、同じ回数でロックを返す。
- *    残りの試行回数は画面に出す決まり（画面詳細図「職員用トップ／保護者用トップ」(2-1) 項目7）だが、
- *    存在しないIDだけ「残り 5 回」のまま減らないと、それでIDの有無が分かってしまうため。
+ *    残りの試行回数は画面に出さない決まり（画面詳細図「職員用トップ／保護者用トップ」(2-1) 項目7）。
+ *    それでも、存在しないIDだけロックしないと、ロックの有無でIDの有無が分かってしまうため。
  *    回数はメモリだけに持つ（アカウントの行が無いので m_account には書けない）。サーバを起動し直すと消える。
  *
  * 【仮置き】送信元ごとの上限（15 分に 20 回）は設計に定めが無い（web/仮置き値.md）。
@@ -149,10 +149,10 @@ func (g *attemptGuard) failed(r *http.Request) {
 
 /*
 unknownFailed は、存在しないログインIDへの失敗を数え、実在のアカウントと同じ応答の材料を返す。
-locked が真ならロック中（またはこの失敗でロックした）。そうでなければ remaining が残りの回数。
+戻り値が真ならロック中（またはこの失敗でロックした）。残りの回数は返さない（画面に示さないため。下の 2）。
 実在のアカウントと同じく、ロックが明けても回数は戻さない（handleLogin は成功するまで戻さない）。
 */
-func (g *attemptGuard) unknownFailed(email string, maxFailed, lockMinutes int) (locked bool, remaining int) {
+func (g *attemptGuard) unknownFailed(email string, maxFailed, lockMinutes int) (locked bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := time.Now()
@@ -170,14 +170,14 @@ func (g *attemptGuard) unknownFailed(email string, maxFailed, lockMinutes int) (
 	}
 	u.lastFailed = now
 	if now.Before(u.lockedUntil) {
-		return true, 0
+		return true
 	}
 	u.count++
 	if u.count >= maxFailed {
 		u.lockedUntil = now.Add(time.Duration(lockMinutes) * time.Minute)
-		return true, 0
+		return true
 	}
-	return false, maxFailed - u.count
+	return false
 }
 
 // writeTooManyAttempts は、送信元の失敗が上限を超えたことを返す

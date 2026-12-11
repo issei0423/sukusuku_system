@@ -262,8 +262,8 @@ export const COMMON_PASSWORDS: ReadonlySet<string> = new Set([
  */
 export function validateNewPassword(p: string): string | null {
   const n = [...p].length;
-  if (n < 8) return 'パスワードは8文字以上で入力してください';
-  if (n > 128) return 'パスワードは128文字以内で入力してください';
+  if (n < 8) return 'パスワードは8文字以上で入力してください。';
+  if (n > 128) return 'パスワードは128文字以内で入力してください。';
   if (COMMON_PASSWORDS.has(p.toLowerCase())) return 'よく使われるパスワードは使えません。別のパスワードを入力してください';
   return null;
 }

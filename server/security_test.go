@@ -256,7 +256,7 @@ func TestServeWebCacheHeaders(t *testing.T) {
 	}
 }
 
-// ---- #159 の 5：存在しないログインIDも、残りの回数とロックが実在のアカウントと同じに進む ----
+// ---- #159 の 5：存在しないログインIDも、ロックが実在のアカウントと同じに進む（残りの回数は、どちらにも示さない。#454） ----
 
 func TestUnknownLoginIDCountsDownLikeRealAccount(t *testing.T) {
 	_, h := newTestApp(t)
@@ -269,9 +269,22 @@ func TestUnknownLoginIDCountsDownLikeRealAccount(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if body.Kind == "credential" {
-				out = append(out, body.Remaining)
-			} else {
+			// 残りの試行回数は示さない（基本設計書「ログイン」(4-3)）。応答の本文に「残り」も回数の項目も無い
+			if strings.Contains(rec.Body.String(), "残り") || strings.Contains(rec.Body.String(), "remaining") {
+				t.Fatalf("残りの試行回数を示している: %s", rec.Body.String())
+			}
+			switch body.Kind {
+			case "credential":
+				if body.Message != msgLoginFailed {
+					t.Fatalf("message = %q, want %q", body.Message, msgLoginFailed)
+				}
+				out = append(out, "credential")
+			case "locked":
+				if body.Message != msgLoginLocked {
+					t.Fatalf("message = %q, want %q", body.Message, msgLoginLocked)
+				}
+				out = append(out, "locked")
+			default:
 				out = append(out, body.Kind)
 			}
 		}
@@ -279,7 +292,7 @@ func TestUnknownLoginIDCountsDownLikeRealAccount(t *testing.T) {
 	}
 	real := remainingOf("kubota@hoiku.example.jp")
 	unknown := remainingOf("nobody@hoiku.example.jp")
-	want := []any{4, 3, 2, 1, "locked", "locked"}
+	want := []any{"credential", "credential", "credential", "credential", "locked", "locked"}
 	for i := range want {
 		if real[i] != want[i] || unknown[i] != want[i] {
 			t.Fatalf("実在: %v / 存在しない: %v、どちらも %v になるはず", real, unknown, want)

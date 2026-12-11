@@ -61,17 +61,15 @@ export function connectLive(accountId: number): () => void {
 
 class ApiError extends Error {
   kind?: string;
-  remaining?: number;
   correct?: string;
   /** 他児の名前の注意（409 other_child_names）の、当たった園児の氏名と本文の中の位置（詳細設計書「誤りの応答」(4-1 (3))） */
   names?: string[];
   matches?: NameMatch[];
   /** 設定の保存で、誤りのあった設定のキー（詳細設計書「設定」(4-10 (2))） */
   field?: string;
-  constructor(body: { message: string; kind?: string; remaining?: number; correct?: string; names?: string[]; matches?: NameMatch[]; field?: string }) {
+  constructor(body: { message: string; kind?: string; correct?: string; names?: string[]; matches?: NameMatch[]; field?: string }) {
     super(body.message);
     this.kind = body.kind;
-    this.remaining = body.remaining;
     this.correct = body.correct;
     this.names = body.names;
     this.matches = body.matches;
@@ -87,7 +85,7 @@ const AI_REQUEST_TIMEOUT_MS = 20_000;
 const UNREACHABLE_MESSAGE = `${TEXT.unreachableBanner}。つながったら、もう一度送ってください。`;
 
 /** ログインの失敗理由（LoginError）。画面（TopScreen）が JSON にして分岐に使う */
-const LOGIN_KINDS = new Set(['credential', 'locked', 'suspended', 'wrong_entrance', 'temp_expired', 'already_logged_in', 'too_many_attempts']);
+const LOGIN_KINDS = new Set(['credential', 'locked', 'suspended', 'wrong_entrance', 'temp_expired', 'already_logged_in', 'too_many_attempts', 'login_id_required']);
 
 async function request<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS, withAccount = true): Promise<T> {
   let res: Response;
@@ -171,7 +169,7 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
     // ログインの失敗理由は画面が分岐に使う。mock 実装と同じ形（JSON 文字列）で投げる。
     // ほかの kind（version_conflict など）は文言をそのまま見せる
     if (err.kind && LOGIN_KINDS.has(err.kind)) {
-      throw new Error(JSON.stringify({ kind: err.kind, remaining: err.remaining, correct: err.correct }));
+      throw new Error(JSON.stringify({ kind: err.kind, correct: err.correct }));
     }
     throw err;
   }

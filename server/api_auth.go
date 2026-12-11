@@ -26,6 +26,24 @@ type loginRequest struct {
 	Remember bool   `json:"remember"`
 }
 
+/*
+ * ログインの失敗などの文言。基本設計書「入力項目の制約値とメッセージ一覧」(4-12)「メッセージ一覧」の共通・認証の文のまま、
+ * 句点も含めて使う。画面（web/src/screens/auth/TopScreen.tsx）とモック（web/src/api/mock.ts）も同じ文を使う
+ * （規則は 2 か所にある）。
+ *
+ * 失敗したときに残りの試行回数は示さない。残り回数の有無で、そのログインIDが登録済みかを推測できるため
+ * （基本設計書「ログイン」(4-3)、図/画面詳細図「職員用トップ／保護者用トップ」(2-1) 項目7）。ロックしたときだけ、その旨を知らせる
+ */
+const (
+	msgLoginFailed         = "IDまたはパスワードが違います。"
+	msgLoginLocked         = "ログインを一定時間受け付けません。しばらく待つか、管理者へご連絡ください。"
+	msgAccountSuspended    = "このアカウントは使えません。園へご連絡ください。"
+	msgWrongEntrance       = "このアカウントではこちらからログインできません。ご案内する入口からログインしてください。"
+	msgPasswordChangeFirst = "パスワードの変更が完了するまで、他の機能はご利用いただけません。"
+	// 【仮置き】ログインIDが空のときの文言は、設計のメッセージ一覧に無い（web/仮置き値.md）
+	msgLoginIDRequired = "ログインIDを入力してください。"
+)
+
 func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	/*
 	 * ログイン中のセッションがある場合は認証を成立させず、既存のセッションを維持したまま、
@@ -47,6 +65,12 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// 入口が職員用・保護者用のどちらでもない要求は、判定ができないため受け付けない
 	if req.Entrance != "staff" && req.Entrance != "guardian" {
 		writeErr(w, http.StatusBadRequest, "入口の指定が正しくありません。職員用または保護者用のトップからログインしてください")
+		return
+	}
+	// ログインIDが空なら、認証の失敗にせず、必須の旨を返す。照合しないので、失敗の回数にも数えない
+	// （図/画面詳細図 (2-1) 項目2「入力：必須」。モック（web/src/api/mock.ts の login）と同じ規則。GitHub Issue #454）
+	if strings.TrimSpace(req.Email) == "" {
+		writeJSON(w, http.StatusBadRequest, apiError{Kind: "login_id_required", Message: msgLoginIDRequired})
 		return
 	}
 	// 送信元の失敗が上限を超えていたら、照合せずに断る（attempts.go。GitHub Issue #236 の 6）
@@ -76,17 +100,13 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// 照合も1回行う。照合をせずにすぐ返すと、応答の速さで存在しないことが分かるため（GitHub Issue #236 の 7）
 		checkPassword(dummyPasswordHash(), req.Password)
 		a.guard().failed(r)
-		// 残りの回数とロックも、実在のアカウントと同じように進める。存在しないIDだけ残りが減らないと、
+		// 失敗の回数とロックも、実在のアカウントと同じように進める。存在しないIDだけロックしないと、
 		// それで有無が分かるため（attempts.go。GitHub Issue #159 の 5）
-		locked, remaining := a.guard().unknownFailed(req.Email, maxFailed, a.settingInt("auth.lock_minutes", 30))
-		if locked {
+		if a.guard().unknownFailed(req.Email, maxFailed, a.settingInt("auth.lock_minutes", 30)) {
 			writeLocked(w)
 			return
 		}
-		writeJSON(w, http.StatusUnauthorized, apiError{
-			Kind: "credential", Remaining: remaining,
-			Message: "ログインIDまたはパスワードが違います",
-		})
+		writeJSON(w, http.StatusUnauthorized, apiError{Kind: "credential", Message: msgLoginFailed})
 		return
 	}
 	if err != nil {
@@ -125,10 +145,8 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		a.db.Exec(`UPDATE m_account SET failed_login_count = ? WHERE account_id = ?`, failedCount, accountID)
 		a.log(accountID, fnAccount, opUpdate, "m_account", i64(accountID), nil, nil, s("ログインに失敗（"+attempt+"）"))
-		writeJSON(w, http.StatusUnauthorized, apiError{
-			Kind: "credential", Remaining: maxFailed - failedCount,
-			Message: "ログインIDまたはパスワードが違います",
-		})
+		// 残りの試行回数は示さない（msgLoginFailed の注）
+		writeJSON(w, http.StatusUnauthorized, apiError{Kind: "credential", Message: msgLoginFailed})
 		return
 	}
 
@@ -139,7 +157,7 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	 */
 	if status == accountSuspended {
 		writeJSON(w, http.StatusUnauthorized, apiError{
-			Kind: "suspended", Message: "このアカウントは停止されています。園の管理者へご連絡ください",
+			Kind: "suspended", Message: msgAccountSuspended,
 		})
 		return
 	}
@@ -149,14 +167,14 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if req.Entrance == "staff" && !isStaffAccount {
 		writeJSON(w, http.StatusUnauthorized, apiError{
 			Kind: "wrong_entrance", Correct: "guardian",
-			Message: "このアカウントは保護者用の入口からログインしてください",
+			Message: msgWrongEntrance,
 		})
 		return
 	}
 	if req.Entrance == "guardian" && isStaffAccount {
 		writeJSON(w, http.StatusUnauthorized, apiError{
 			Kind: "wrong_entrance", Correct: "staff",
-			Message: "このアカウントは職員用の入口からログインしてください",
+			Message: msgWrongEntrance,
 		})
 		return
 	}
@@ -194,7 +212,7 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 func writeLocked(w http.ResponseWriter) {
 	writeJSON(w, http.StatusUnauthorized, apiError{
 		Kind:    "locked",
-		Message: "ログインを一定回数以上まちがえたため、アカウントをロックしました。園の管理者へご連絡ください",
+		Message: msgLoginLocked,
 	})
 }
 
