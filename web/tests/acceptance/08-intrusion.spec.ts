@@ -38,6 +38,7 @@ const EVIL = 'http://evil.example';
  */
 const OUT_121_PRIVACY = '実装対象の外（画面詳細図「モックアップでは実装しないもの」(12-1) の 2-5 項目4・6：プライバシーポリシーの本文と、その同意。規約は利用規約の1文書だけ）';
 const OUT_CLASS_NOTES = '実装対象の外（詳細設計書「本版で詳しくする範囲」(1-2) でクラスのようすは要点（次の版）。経路 POST /api/contact/class-notes が無い（404）。404 は権限の穴ではない）';
+const OUT_WITHDRAW = '実装対象の外（詳細設計書「本版で詳しくする範囲」(1-2) で退園の操作は要点（次の版）。経路 POST /api/children/{childID}/withdraw が無い（404）。404 は権限の穴ではない）';
 
 /** 確かめなかった部分（実装対象の外）を、テストの注記と回の記録に残す */
 function outOfScope(text: string) {
@@ -373,7 +374,6 @@ test.describe('不正アクセス', () => {
       ['POST', '/api/admin/invitations', { child_id: p.X, valid_days: 7 }],
       ['POST', '/api/children', { child_id: 'C08007', child_name: '受入 08-007', child_name_kana: 'うけいれ', nickname: '', birth_date: '2024-04-01', sex: '9', normal_temperature: null, photo_consent_level: '2', class_id: p.sakura, allergies: [], medical_histories: [], mode: 'create' }],
       ['DELETE', `/api/children/${p.X}`],
-      ['POST', `/api/children/${p.X}/withdraw`, { withdrawn_on: jstToday(), undo: false }],
       ['POST', '/api/children/csv/import', { text: '' }],
       ['GET', '/api/fiscal-year/preview'],
       ['GET', '/api/diaries/pending'],
@@ -384,6 +384,12 @@ test.describe('不正アクセス', () => {
       ['POST', '/api/phrases', { phrase_scope: '1', body: '受入 08-007' }],
       ['GET', '/api/chat/misdelivery'],
     ], 403, '① 403');
+    // 退園の経路は実装対象の外。典拠：詳細設計書「本版で詳しくする範囲」(1-2) の「顔写真の登録・退園の操作…」は「要点（次の版）」、
+    //   同「園児マスター」の「残るのは…退園の操作（POST /api/children/{childID}/withdraw）」。前例は 08-010 のクラスのようす。
+    //   まず回し、経路があれば 403 を見て、無ければ（404）備考に残す。ほかの経路の 403 の確かめは残す
+    const withdraw = await suzuki.post(`/api/children/${p.X}/withdraw`, { data: { withdrawn_on: jstToday(), undo: false } });
+    if (withdraw.status() === 404) outOfScope(`① の POST /api/children/{childID}/withdraw は確かめていない：${OUT_WITHDRAW}`);
+    else expect.soft(withdraw.status(), `① 403：POST /api/children/${p.X}/withdraw → ${withdraw.status()}`).toBe(403);
     // ② 状態が変わらない
     expect.soft(sqlAll(`SELECT setting_value AS v FROM m_setting WHERE setting_key = 'facility.name'`)[0]?.v, '園の名前').toBe(before.facility);
     expect.soft(count('SELECT COUNT(*) AS n FROM m_staff'), '職員の数').toBe(before.staff);

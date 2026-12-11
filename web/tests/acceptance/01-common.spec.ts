@@ -631,7 +631,10 @@ test.describe('サーバA（通常）：新規登録', () => {
     const code = await issueCode(api, 'C01026');
     await signupScreen(page, { code, name: '受入 保護者 01-026', email: 'g01026@example.jp', password: casePassword('01-026'), phone: '090-0000-1026' });
     await expect.soft(todayRegion(page, '受入 01-026'), '① 保護者ホーム').toBeVisible();
-    await expect.soft(page.getByText(/ホーム画面に追加/).first(), '② 初めての案内').toBeVisible();
+    // ② 初めての案内（「ホーム画面に追加」）は確かめない。典拠：要決定事項「新規登録のあとの初めての案内」（要決定事項 283）を、推しの「Web Push に含める」で決めた。
+    //   基本設計書「保護者アカウントの自己登録」(4-3) 処理7 の案内は、同「リアルタイムの反映と通知」(4-10) の Web Push【要決定】の中にある。
+    //   Web Push は購読しない（テスト仕様書「テスト対象外の機能」(1.6) の Web Push の行）ので、この部分だけ実装対象の外。ほかの確かめ（①③④）は走らせる
+    outOfScope('② 初めての案内（「ホーム画面に追加」）は確かめていない：Web Push の【要決定】の中の機能（テスト仕様書「テスト対象外の機能」(1.6) の Web Push の行。要決定事項 283 を推しの「Web Push に含める」で決めた）');
     await evidence(page, '01-026');
     // ③ 招待コード管理画面で使用済み
     const a = await newWindow(browser);
@@ -779,7 +782,9 @@ test.describe('サーバA（通常）：ホーム', () => {
     }
     await expect.soft(nav, '② 「管理」は出ない').not.toContainText('管理');
     await expect.soft(main, '③ 本日の日付').toContainText(jstParts(jstToday()).slash);
-    for (const item of ['家庭からの連絡', '園からのひとことを送っていない園児', '未対応の個人チャット', '午睡中の園児', '差し戻された日誌', '発達チェックの予定日が近い', 'ヒヤリハット未起票の異常時の記録']) {
+    // 最後の項目の名前は決定事項「職員ダッシュボードの項目9の名前」（決定事項 315）で決めた「ヒヤリハット未起票・下書きのままの異常時の記録」。
+    //   図/画面詳細図「職員ダッシュボード」(2-6) 項目9 と基本設計書の旧い名前「ヒヤリハット未起票の異常時の記録」では探さない（設計書の本文は改訂していない）
+    for (const item of ['家庭からの連絡', '園からのひとことを送っていない園児', '未対応の個人チャット', '午睡中の園児', '差し戻された日誌', '発達チェックの予定日が近い', 'ヒヤリハット未起票・下書きのままの異常時の記録']) {
       await expect.soft(main.getByText(item).first(), `④ ${item}`).toBeVisible();
     }
     await expect.soft(main.getByRole('heading', { name: 'よく使う' }), '④ よく使う').toBeVisible();
