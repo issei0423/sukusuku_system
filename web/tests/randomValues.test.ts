@@ -33,26 +33,27 @@ describe('推測されてはならない値', () => {
 });
 
 /*
- * 存在しないログインIDも、残りの回数とロックが実在のアカウントと同じに進む（GitHub Issue #159 の 5）。
+ * 存在しないログインIDも、ロックが実在のアカウントと同じに進む（GitHub Issue #159 の 5）。残りの試行回数は、どちらにも示さない（GitHub Issue #454）。
  * サーバ側（server/security_test.go の TestUnknownLoginIDCountsDownLikeRealAccount）と同じ観点
  */
 describe('存在しないログインID', () => {
   const outcomes = async (email: string) => {
-    const out: (number | string)[] = [];
+    const out: string[] = [];
     for (let i = 0; i < 6; i++) {
       try {
         await api.login(email, 'wrong-pass', 'staff');
         out.push('ok');
       } catch (e) {
-        const err = JSON.parse((e as Error).message) as { kind: string; remaining?: number };
-        out.push(err.kind === 'credential' ? err.remaining ?? -1 : err.kind);
+        // 残りの試行回数を示さない（回数の項目も文言の「残り」も無い）
+        expect((e as Error).message).not.toMatch(/残り|remaining/);
+        out.push((JSON.parse((e as Error).message) as { kind: string }).kind);
       }
     }
     return out;
   };
 
-  it('残りの回数が減り、同じ回数でロックになる（実在のアカウントと見分けられない）', async () => {
-    const want = [4, 3, 2, 1, 'locked', 'locked'];
+  it('同じ回数でロックになる（実在のアカウントと見分けられない）。残りの回数は示さない', async () => {
+    const want = ['credential', 'credential', 'credential', 'credential', 'locked', 'locked'];
     expect(await outcomes('kubota@hoiku.example.jp')).toEqual(want);
     expect(await outcomes('nobody@hoiku.example.jp')).toEqual(want);
   });

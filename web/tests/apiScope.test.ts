@@ -53,7 +53,7 @@ describe('手続きを終えるまで、ほかの API を使わせない（基�
       record_type: '2', child_id: null, class_id: 1, diary_date: today(), body: '作れてはならない',
     }, '1')).rejects.toMatchObject(denied);
     // 文言はそのまま利用者に見せられる。ログインの失敗のように JSON で包まない
-    await expect(api.listChildren(temp)).rejects.toThrow('パスワードを変更してください');
+    await expect(api.listChildren(temp)).rejects.toThrow('パスワードの変更が完了するまで、他の機能はご利用いただけません。');
 
     // 手続きそのものの API は通る
     await expect(api.currentTerms()).resolves.toBeTruthy();

@@ -12,13 +12,14 @@
  * 参照表（/api/reference）は園児名・職員名を載せるため含めない。手続きを終えてから読み込む。
  */
 import type { SessionUser } from './types';
+import { authMessages } from './authMessages';
 
 /** 手続きを終えるまで拒否したときの理由。サーバが 403 と一緒に返す */
 export type ProcedureKind = 'password_change_required' | 'terms_agreement_required';
 
-/** 拒否の文言。サーバ側（server/session.go の requireUser）と同じにしてある */
+/** 拒否の文言。サーバ側（server/session.go の requireUser）と同じにしてある（パスワードの変更の未完了は、メッセージ一覧 (4-12) の文） */
 export const procedureMessages: Record<ProcedureKind, string> = {
-  password_change_required: '一時パスワードのままでは、ほかの機能は利用できません。パスワードを変更してください',
+  password_change_required: authMessages.passwordChangeFirst,
   terms_agreement_required: '利用規約に同意するまで、ほかの機能は利用できません。利用規約をご確認ください',
 };
 

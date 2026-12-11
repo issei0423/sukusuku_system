@@ -45,9 +45,9 @@ func validateNewPassword(p string) string {
 	n := len([]rune(p))
 	switch {
 	case n < passwordMinLength:
-		return "パスワードは8文字以上で入力してください"
+		return "パスワードは8文字以上で入力してください。"
 	case n > passwordMaxLength:
-		return "パスワードは128文字以内で入力してください"
+		return "パスワードは128文字以内で入力してください。"
 	case commonPasswords[strings.ToLower(p)]:
 		return "よく使われるパスワードは使えません。別のパスワードを入力してください"
 	}

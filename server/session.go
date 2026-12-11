@@ -511,7 +511,7 @@ func (a *app) requireUser(w http.ResponseWriter, r *http.Request) (*SessionUser,
 	case u.IsTempPassword:
 		writeJSON(w, http.StatusForbidden, apiError{
 			Kind:    kindPasswordChangeRequired,
-			Message: "一時パスワードのままでは、ほかの機能は利用できません。パスワードを変更してください",
+			Message: msgPasswordChangeFirst,
 		})
 		return nil, false
 	case !u.TermsAgreed:

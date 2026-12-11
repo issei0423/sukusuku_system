@@ -16,7 +16,10 @@ import type { BodyPosition, Breathing, Complexion } from './types';
 
 /** ログインの失敗理由。画面が分岐に使う（図/画面詳細図.md「職員用トップ／保護者用トップ」(2-1)） */
 export type LoginError =
-  | { kind: 'credential'; remaining: number }
+  /** IDまたはパスワードの誤り。残りの試行回数は示さない（基本設計書「ログイン」(4-3)、図/画面詳細図 (2-1) 項目7。GitHub Issue #454） */
+  | { kind: 'credential' }
+  /** ログインIDが空（図/画面詳細図 (2-1) 項目2「入力：必須」）。照合の失敗に数えない */
+  | { kind: 'login_id_required' }
   | { kind: 'locked'; until?: string }
   | { kind: 'suspended' }
   | { kind: 'wrong_entrance'; correct: 'staff' | 'guardian' }
