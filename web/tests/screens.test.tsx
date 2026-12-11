@@ -593,7 +593,7 @@ describe('発達チェック・身体測定（5画面）', () => {
     expect(document.body.textContent).toContain('未実施：');
     // 園児が選ばれてから成長グラフと免責が出る
     await waitFor(() => {
-      expect(screen.getByText('本グラフは発育の判定・診断を行うものではありません。')).toBeTruthy();
+      expect(screen.getByText('本グラフは発育把握の目安であり、発育の判定・診断を行うものではありません。')).toBeTruthy();
     }, { timeout: 3000 });
   });
 

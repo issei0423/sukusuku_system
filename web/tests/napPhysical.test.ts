@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { api } from '../src/api/client';
 import * as db from '../src/api/mockDb';
-import { today } from '../src/api/util';
+import { addDays, today } from '../src/api/util';
 import type { SessionUser } from '../src/api/types';
 
 const admin: SessionUser = {
@@ -126,5 +126,71 @@ describe('午睡の記録の体温は小数第1位まで（GitHub Issue #165 の
     const s = await api.startSession(teacher, 1, today());
     await expect(api.record(admin, s.nap_session_id, input('C013', null))).rejects.toThrow('この園児のクラスの午睡チェックではありません');
     expect(db.napRecords.some((r) => r.nap_session_id === s.nap_session_id && r.child_id === 'C013')).toBe(false);
+  });
+});
+
+/*
+ * 身体測定の入力の誤りの文（基本設計書「入力項目の制約値とメッセージ一覧」(4-12) の身体測定、
+ * 図/画面詳細図「身体記録画面」(6-4) 項目2・6・7、ナレッジ/決定事項.md 2026-12-11）。受け入れテスト 05-I001〜05-I014 の文言。
+ * 設計書の文言を、messages.ts の定数を使わずに文字で持つ（定数の書き換えで文言が設計から離れたときにも気づくため）。
+ * Go サーバ側の同じ観点は server/api_physical_test.go（TestPhysicalMessagesFollowDesign）にある
+ */
+describe('身体測定の誤りの文は設計のとおり（受け入れテスト 05-I001〜05-I014）', () => {
+  const body = (over: Partial<Parameters<typeof api.save>[1]> = {}) => ({
+    child_id: 'C011', measured_on: lastMonthDay(5), height_cm: 80, weight_kg: 10, ...over,
+  });
+  const count = () => rowsOf('C011').length;
+
+  it('測定日は必須。形式の誤り・未来日も設計の文', async () => {
+    const before = count();
+    await expect(api.save(teacher, body({ measured_on: '' }))).rejects.toThrow('測定日は必須項目です。');
+    await expect(api.save(teacher, body({ measured_on: '2026-1-5' }))).rejects.toThrow('測定日の形式が正しくありません。');
+    await expect(api.save(teacher, body({ measured_on: addDays(today(), 1) }))).rejects.toThrow('測定日に未来の日付は指定できません。');
+    expect(count()).toBe(before);
+  });
+
+  it('身長・体重が空（0）なら「身長・体重は必須項目です。」で断る', async () => {
+    const before = count();
+    await expect(api.save(teacher, body({ height_cm: 0 }))).rejects.toThrow('身長・体重は必須項目です。');
+    await expect(api.save(teacher, body({ weight_kg: 0 }))).rejects.toThrow('身長・体重は必須項目です。');
+    await expect(api.save(teacher, body({ height_cm: Number.NaN }))).rejects.toThrow('身長・体重は数値で入力してください。');
+    expect(count()).toBe(before);
+  });
+
+  it('桁を超えた値（身長の小数第2位・体重の小数第3位）は、丸めずに断る。桁の内なら登録できる', async () => {
+    const before = count();
+    const digits = '身長は小数第1位まで、体重は小数第2位までで入力してください。';
+    await expect(api.save(teacher, body({ height_cm: 65.55 }))).rejects.toThrow(digits);
+    await expect(api.save(teacher, body({ weight_kg: 7.255 }))).rejects.toThrow(digits);
+    expect(count()).toBe(before);
+    // 65.1・7.25 は浮動小数の誤差があっても桁の内
+    const saved = await api.save(teacher, body({ height_cm: 65.1, weight_kg: 7.25 }));
+    expect([saved.height_cm, saved.weight_kg]).toEqual([65.1, 7.25]);
+  });
+
+  it('範囲の外は、設計の文を返すだけで登録は妨げない（しきい値は文に入れない）', async () => {
+    const range = '入力値が通常の範囲外です。測定値に誤りがないか確認してください。';
+    expect(api.rangeWarning(39.9, 7)).toBe(range);
+    expect(api.rangeWarning(140.1, 7)).toBe(range);
+    expect(api.rangeWarning(65, 1.99)).toBe(range);
+    expect(api.rangeWarning(65, 40.01)).toBe(range);
+    expect(api.rangeWarning(40, 2)).toBeNull();
+    expect(api.rangeWarning(140, 40)).toBeNull();
+    const saved = await api.save(teacher, body({ measured_on: addDays(today(), -70), height_cm: 39.9, weight_kg: 1.99 }));
+    expect(saved.height_cm).toBe(39.9);
+  });
+});
+
+describe('身体測定の記録の削除（受け入れテスト 05-033）', () => {
+  it('管理者が削除すると、記録が一覧と成長の記録から消え、操作ログ（5・4）が残る。一般は削除できない', async () => {
+    const saved = await api.save(teacher, { child_id: 'C012', measured_on: lastMonthDay(7), height_cm: 80, weight_kg: 10 });
+    await expect(api.remove(teacher, saved.physical_record_id)).rejects.toThrow();
+    expect(rowsOf('C012').some((r) => r.physical_record_id === saved.physical_record_id)).toBe(true);
+    await api.remove(admin, saved.physical_record_id);
+    expect(rowsOf('C012').some((r) => r.physical_record_id === saved.physical_record_id)).toBe(false);
+    expect(db.operationLogs.some((l) => l.function_type === '5' && l.operation_type === '4'
+      && l.target_id === saved.physical_record_id)).toBe(true);
+    // 削除した測定日には、上書きの確認なしに登録し直せる
+    await api.save(teacher, { child_id: 'C012', measured_on: lastMonthDay(7), height_cm: 80, weight_kg: 10 });
   });
 });

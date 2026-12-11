@@ -64,6 +64,20 @@ const (
 	msgGuardianMessageFixForbidden = "保護者へのひとことを直せるのは、確定した日はクラスの担任、翌日以降は管理者です。管理者へご依頼ください。"
 )
 
+// 身体測定の誤りの文（基本設計書「入力項目の制約値とメッセージ一覧」(4-12) の身体測定。web/src/messages.ts の MSG と同じ）
+const (
+	msgPhysicalDateRequired = "測定日は必須項目です。"
+	msgPhysicalDateFormat   = "測定日の形式が正しくありません。"
+	msgPhysicalDateFuture   = "測定日に未来の日付は指定できません。"
+	msgPhysicalValueMissing = "身長・体重は必須項目です。"
+	msgPhysicalValueFormat  = "身長・体重は数値で入力してください。"
+	// 【仮置き】桁の超過。設計に文言が無く、桁を超えた値を拒むと決めたとき（ナレッジ/決定事項.md 2026-12-11）に、
+	// 基本設計書「メッセージ一覧」(4-12) の「数値以外」の形に合わせて置かれた（web/仮置き値.md）
+	msgPhysicalDigits = "身長は小数第1位まで、体重は小数第2位までで入力してください。"
+	// 範囲外。「異常値です」とは言わない（発育の判定を行わない設計原則）。しきい値は文に入れない
+	msgPhysicalOutOfRange = "入力値が通常の範囲外です。測定値に誤りがないか確認してください。"
+)
+
 // 誤りの応答の kind（詳細設計書「誤りの応答」(4-1 (3))）
 const (
 	kindVersionConflict = "version_conflict"

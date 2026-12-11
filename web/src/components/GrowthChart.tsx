@@ -9,6 +9,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { GrowthStandard, PhysicalRecord, Child } from '../api/types';
 import { ageInMonths } from '../api/util';
+import { TEXT } from '../messages';
 
 /** viewBox の大きさ。グラフは幅いっぱいに伸び縮みして描く（styles/screens.css の .growth-chart） */
 const W = 640;
@@ -154,7 +155,7 @@ export default function GrowthChart({ child, records, standards, measureType, no
   // 帯を描かないときの文：グラフの描く範囲の幅に収まるように折る
   const noBandLines = standards
     ? []
-    : wrapText(noBandText ?? '性別が未回答のため、基準値の帯は表示しません', Math.floor((plotW / scale - FONT_PX) / FONT_PX));
+    : wrapText(noBandText ?? TEXT.growthNoSex, Math.floor((plotW / scale - FONT_PX) / FONT_PX));
 
   return (
     <svg ref={svgRef} className="growth-chart" viewBox={`0 0 ${W} ${H}`} role="img"

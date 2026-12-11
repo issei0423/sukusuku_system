@@ -37,7 +37,7 @@ import {
   ACCOUNT_CHANGED_KIND, ACCOUNT_HEADER, ACCOUNT_QUERY, notifyAccountChanged, sessionAccount, setSessionAccount,
 } from './sessionAccount';
 import { setReachable } from './reachability';
-import { TEXT } from '../messages';
+import { MSG, TEXT } from '../messages';
 import type { NapReportFilter } from './napReport';
 import type { NapAbnormalCorrectInput, NapRecordCorrectInput } from './napCorrect';
 import { AUTO_REFRESH_HEADER, isAutomatic } from './automatic';
@@ -699,10 +699,8 @@ const apiGrowth = {
     const hMax = settingNumber('physical.height_max', 140);
     const wMin = settingNumber('physical.weight_min', 2);
     const wMax = settingNumber('physical.weight_max', 40);
-    const msgs: string[] = [];
-    if (heightCm && (heightCm < hMin || heightCm > hMax)) msgs.push(`身長が想定の範囲（${hMin}〜${hMax}cm）の外です`);
-    if (weightKg && (weightKg < wMin || weightKg > wMax)) msgs.push(`体重が想定の範囲（${wMin}〜${wMax}kg）の外です`);
-    return msgs.length ? `${msgs.join('。')}。入力をお確かめください` : null;
+    const out = (heightCm && (heightCm < hMin || heightCm > hMax)) || (weightKg && (weightKg < wMin || weightKg > wMax));
+    return out ? MSG.physicalOutOfRange : null;
   },
 };
 

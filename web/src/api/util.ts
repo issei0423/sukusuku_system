@@ -139,6 +139,16 @@ export function isOneDecimal(v: number): boolean {
   return Number.isFinite(v) && Math.abs(v * 10 - Math.round(v * 10)) < 1e-6;
 }
 
+/**
+ * 値が小数第 digits 位までで表せるか。身体測定の身長（第1位）・体重（第2位）の桁の確かめに使う。
+ * 浮動小数の誤差（65.1 が 65.099999999999994 になるなど）は許す。サーバ側（server/api_physical.go の withinDecimals）と同じ規則
+ */
+export function withinDecimals(v: number, digits: number): boolean {
+  if (!Number.isFinite(v)) return false;
+  const scaled = v * 10 ** digits;
+  return Math.abs(scaled - Math.round(scaled)) < 1e-6;
+}
+
 /** サーバ時刻の代わり。モックでは端末の時計を JST に直して用いる */
 export function now(): string {
   const d = jstNow();
