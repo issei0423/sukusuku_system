@@ -1542,11 +1542,34 @@ test.describe('配布物', () => {
   });
 
   /* 典拠：要件定義書「配布物の掲載と閲覧」(4-4)、同「配布物の閲覧」(4-4 機能一覧)、基本設計書「配布物の掲載と閲覧」(4-7) 処理2・5、図/画面詳細図「配布物管理画面」(4-5) 項目4・12、同 (4-6) 項目4 */
-  test('03-039 配布物の掲載（自クラス向け）', async () => {
-    // 未実施の典拠：要決定事項「図/画面詳細図「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を、推しの「載せる」で決めた。
-    //   配布物のファイルの実体は保存も表示もしない（web/仮置き値.md「実装していないもの」の「配布物・添付のファイルの実体」）。
-    //   このケースの確かめは、一般が「開く」を押して配布物の中身が出ること（④）まで続くので、実装対象の外として未実施にする
-    test.skip(true, '実装対象の外：配布物のファイルの実体は保存も表示もしない（web/仮置き値.md「実装していないもの」）。要決定事項「「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を推しの「載せる」で決めた');
+  test('03-039 配布物の掲載（自クラス向け）', async ({ page, browser }, testInfo) => {
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await H.guardianChat(g);
+    await H.openChannel(g, 'さくら組');
+    await login(page, 'admin');
+    await H.staffHandouts(page);
+    const title = '受入テスト 03-039';
+    const picture = await H.makePicture(page, 'png');
+    const d = await H.fillHandout(page, { type: 'クラスだより', title, target: 'さくら組', file: { name: 'ukeire03-039.png', mimeType: 'image/png', buffer: picture } });
+    await expect.soft(d, '届く範囲の案内がさくら組向け').toContainText('さくら組', SOFT);
+    await d.getByRole('button', { name: '掲載する', exact: true }).click();
+    await expect(d).toBeHidden();
+    await expect.soft(g.getByRole('main').getByText(new RegExp(H.esc(title))).first(), 'さくら組のクラスグループに再読み込みなしで知らせ').toBeVisible(LIVE);
+    await evidence(g, '03-039');
+    await H.staffChat(page);
+    await H.openChannel(page, '園全体');
+    await expect.soft(page.getByRole('main').getByText(new RegExp(H.esc(title))), '園チャットには流れない').toHaveCount(0);
+
+    await H.guardianHandouts(g);
+    await expect.soft(g.getByRole('main').getByText(new RegExp(H.esc(title))).first(), '保護者の配布物一覧に出る').toBeVisible(SOFT);
+    const s = await H.openAs(browser, testInfo, 'staffSakura');
+    await H.staffHandouts(s);
+    const row = s.getByRole('main').getByRole('row').filter({ hasText: title });
+    await expect.soft(row, '一般の一覧に出る').toBeVisible(SOFT);
+    // 一般が「開く」を押して配布物の中身が出ることは確かめない。典拠：要決定事項「図/画面詳細図「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を推しの「載せる」で決めた。
+    //   配布物のファイルの実体は保存も表示もしない（web/仮置き値.md「実装していないもの」の「配布物・添付のファイルの実体」）ので、実装対象の外。「開く」のボタンがあることまでは確かめる
+    await expect.soft(row.getByRole('button', { name: '開く' }), '一般の一覧の行に「開く」がある').toBeVisible(SOFT);
+    testInfo.annotations.push({ type: 'note', description: '一般が「開く」を押して配布物の中身が出ることは確かめていない：実装対象の外（要決定事項「「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を推しの「載せる」で決めた。配布物のファイルの実体は保存も表示もしない）' });
   });
 
   /* 典拠：要件定義書「配布物の閲覧」(4-4 機能一覧)、基本設計書「配布物の掲載と閲覧」(4-7) 処理5、同「添付ファイルの実体の保存先」(5-6)、図/画面詳細図 (4-5) 項目4、同 (4-6) 項目4、図/インタフェース一覧「チャットツール」(1)（handouts） */

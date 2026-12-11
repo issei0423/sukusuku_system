@@ -626,16 +626,15 @@ test.describe('サーバA（通常）：新規登録', () => {
 
   // 典拠：要件定義書「アカウントの管理」(4-1-2)・基本設計書「保護者アカウントの自己登録」(4-3)・図/画面詳細図「新規登録画面（保護者）」(2-3) 項目9・同「招待コード管理画面」(7-7) 項目7
   test('01-026 新規登録の完了', async ({ browser, page, playwright }) => {
-    // 未実施の典拠：要決定事項「新規登録のあとの初めての案内」（要決定事項 283）を、推しの「Web Push に含める」で決めた。
-    //   基本設計書「保護者アカウントの自己登録」(4-3) 処理7 の「初めての案内」（ホーム画面への追加と通知の受け取り）は、同「リアルタイムの反映と通知」(4-10) の Web Push【要決定】の中にある。
-    //   Web Push は購読しない（テスト仕様書「テスト対象外の機能」(1.6) の Web Push の行）ので、このケースは未実施にする
-    test.skip(true, 'Web Push の【要決定】の中の機能（テスト仕様書「テスト対象外の機能」(1.6) の Web Push の行）：新規登録のあとの「ホーム画面に追加」の初めての案内（基本設計書「リアルタイムの反映と通知」(4-10)）。要決定事項「新規登録のあとの初めての案内」（要決定事項 283）を推しの「Web Push に含める」で決めた');
     const api = await adminApi(playwright);
     await createChild(api, { id: 'C01026', name: '受入 01-026' });
     const code = await issueCode(api, 'C01026');
     await signupScreen(page, { code, name: '受入 保護者 01-026', email: 'g01026@example.jp', password: casePassword('01-026'), phone: '090-0000-1026' });
     await expect.soft(todayRegion(page, '受入 01-026'), '① 保護者ホーム').toBeVisible();
-    await expect.soft(page.getByText(/ホーム画面に追加/).first(), '② 初めての案内').toBeVisible();
+    // ② 初めての案内（「ホーム画面に追加」）は確かめない。典拠：要決定事項「新規登録のあとの初めての案内」（要決定事項 283）を、推しの「Web Push に含める」で決めた。
+    //   基本設計書「保護者アカウントの自己登録」(4-3) 処理7 の案内は、同「リアルタイムの反映と通知」(4-10) の Web Push【要決定】の中にある。
+    //   Web Push は購読しない（テスト仕様書「テスト対象外の機能」(1.6) の Web Push の行）ので、この部分だけ実装対象の外。ほかの確かめ（①③④）は走らせる
+    outOfScope('② 初めての案内（「ホーム画面に追加」）は確かめていない：Web Push の【要決定】の中の機能（テスト仕様書「テスト対象外の機能」(1.6) の Web Push の行。要決定事項 283 を推しの「Web Push に含める」で決めた）');
     await evidence(page, '01-026');
     // ③ 招待コード管理画面で使用済み
     const a = await newWindow(browser);
