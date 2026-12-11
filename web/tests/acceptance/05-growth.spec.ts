@@ -17,7 +17,7 @@ import {
   openDevInput, openDevList, openGrowthFromHome, openPhysical, physChild, physDate, physicalOf, registerButton,
   registerPhysical, resultsOf, saveDraft, schedulesOf, selectPhysChild, setAll, setImplDate, setPhysDate, setResult, setting,
   slash, sqlAll, sqlRun, toast, unenteredDialog, w1MoveScheduleToYesterday, w2PreviousCheck, heightBox, weightBox,
-  answerPhysicalChecks, childHeading, fillMeasure, overdueNotice, soonNotice, unrecordedLine,
+  answerPhysicalChecks, childHeading, mainInnerText, waitLoaded, fillMeasure, overdueNotice, soonNotice, unrecordedLine,
   type ChildSpec, type RequestFactory,
 } from './05-growth.helpers';
 import type { Browser, Page } from '@playwright/test';
@@ -39,9 +39,9 @@ function outOfScope(text: string) {
 /** 待って確かめる soft の expect（expect.poll を soft で使う） */
 const sexp = expect.configure({ soft: true });
 
-/** そのページの main の文字（空白をまとめる） */
+/** そのページの main の文字（空白をまとめる）。「読み込んでいます…」が消えてから読む */
 async function mainText(page: Page): Promise<string> {
-  return (await main(page).innerText()).replace(/\s+/g, ' ');
+  return (await mainInnerText(page)).replace(/\s+/g, ' ');
 }
 
 /** 一覧の列の見出し（表が描き終わるのを待つ） */
@@ -679,6 +679,7 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await page.goto('/staff');
     await main(page).getByRole('link', { name: '身体測定を入力' }).or(main(page).getByRole('button', { name: '身体測定を入力' })).first().click();
     await expect(page.getByRole('heading', { name: '身体記録', level: 1 })).toBeVisible();
+    await waitLoaded(page);
     const opts = (await main(page).getByRole('combobox', { name: 'クラス' }).locator('option').allInnerTexts()).map((s) => s.trim());
     expect.soft(opts, 'さくら組だけ').toEqual(['さくら組']);
     await expect.soft(physDate(page)).toHaveValue(T);
@@ -923,7 +924,7 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     const rows = (await growthBody(g.page).getByRole('row').allInnerTexts()).slice(1).map((s) => s.replace(/\s+/g, ' '));
     expect.soft(rows[0] ?? '').toMatch(new RegExp(`${md('2026-05-20')}.*85\\.1cm.*11\\.52kg`));
     expect.soft(rows[1] ?? '').toMatch(new RegExp(`${md('2026-05-19')}.*85\\.0cm.*11\\.50kg`));
-    expect.soft(judgementWords((await g.page.getByRole('main').innerText()).replace(/\s+/g, ' '), BODY_JUDGEMENT_WORDS)).toEqual([]);
+    expect.soft(judgementWords((await mainInnerText(g.page)).replace(/\s+/g, ' '), BODY_JUDGEMENT_WORDS)).toEqual([]);
     const disc = g.page.getByText(GROWTH_DISCLAIMER);
     await expect.soft(disc).toBeVisible();
     await g.page.mouse.wheel(0, 2000);
@@ -954,9 +955,9 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
       await expect.soft(scope.getByRole('button', { name: '体重', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await scope.getByRole('button', { name: '身長', exact: true }).click();
       await expect.soft(scope.getByRole('img', { name: /身長の推移/ })).toBeVisible();
-      expect.soft((await p.getByRole('main').innerText()).replace(/\s+/g, ' '), '出典').toMatch(/平成22年乳幼児身体発育調査[^。]*。?[^。]*2歳以上[^。]*補間/);
+      expect.soft((await mainInnerText(p)).replace(/\s+/g, ' '), '出典').toMatch(/平成22年乳幼児身体発育調査[^。]*。?[^。]*2歳以上[^。]*補間/);
       await expect.soft(p.getByText(GROWTH_DISCLAIMER), '免責表示').toBeVisible();
-      expect.soft(judgementWords((await p.getByRole('main').innerText()).replace(/\s+/g, ' '), BODY_JUDGEMENT_WORDS)).toEqual([]);
+      expect.soft(judgementWords((await mainInnerText(p)).replace(/\s+/g, ' '), BODY_JUDGEMENT_WORDS)).toEqual([]);
     }
     await evidence(g.page, '05-030');
     await g.context.close();
@@ -1030,7 +1031,7 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await expect.soft(item).toContainText(names[0]);
     await expect.soft(item).toContainText(names[1]);
     for (const n of names.slice(2)) await expect.soft(item, `${n} は出ない`).not.toContainText(n);
-    const whole = (await g.page.getByRole('main').innerText()).replace(/\s+/g, ' ');
+    const whole = (await mainInnerText(g.page)).replace(/\s+/g, ' ');
     expect.soft(whole, '所見は出ない').not.toContain('05-032 所見は園内に留める');
     expect.soft(whole).not.toMatch(/一部|未確認/);
     expect.soft(whole, '記録した職員の名前は出ない').not.toContain('久保田 和也');
@@ -1277,7 +1278,7 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await registerPhysical(k.page, c.A.name, T, '86.0', '11.80');
     await expect.soft(toast(k.page, /登録しました/)).toHaveText(/^登録しました。\s*(閉じる)?$/);
     await g.page.waitForTimeout(5_000);
-    expect.soft((await g.page.getByRole('main').innerText()), '開いた窓に出ない').not.toContain('86.0cm');
+    expect.soft((await mainInnerText(g.page)), '開いた窓に出ない').not.toContain('86.0cm');
     await evidence(g.page, '05-038');
     await row.getByRole('checkbox').click();
     await expect.soft(page.getByRole('dialog')).toContainText('保護者が次に開いたときから見えるようになります。切り替えますか。');

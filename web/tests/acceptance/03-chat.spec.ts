@@ -1336,7 +1336,10 @@ test.describe('個人チャットの運用・メンバー', () => {
     // ⑥ 個人チャットの絞り込み（プルダウン＋テキスト入力。表示名は設計に無いので、クラス・園児名・絞り込みの語で探す）
     const filter = page.getByRole('main').getByRole('combobox', { name: /クラス|絞り込/ }).first();
     if ((await filter.count()) > 0) await filter.selectOption({ label: 'さくら組' }).catch(() => {});
-    const nameBox = page.getByRole('main').getByRole('textbox', { name: /園児|名前|よみ|絞り込/ }).first();
+    // テキスト入力は、ロールが textbox でも searchbox（type=search）でも見つける（設計は入力の種類を決めていない）
+    const nameBoxName = /園児|名前|よみ|絞り込/;
+    const nameBox = page.getByRole('main').getByRole('textbox', { name: nameBoxName })
+      .or(page.getByRole('main').getByRole('searchbox', { name: nameBoxName })).first();
     await expect.soft(nameBox, '個人チャットの絞り込み（園児名）').toBeVisible(SOFT);
     if ((await nameBox.count()) > 0) {
       await nameBox.fill('にしだ').catch(() => {});

@@ -449,6 +449,15 @@ function insert(table: string, cols: Set<string>, values: Record<string, string 
 // ---- 画面の共通 ----
 
 export const main = (page: Page) => page.getByRole('main');
+/** 画面の読み込み中の文字「読み込んでいます…」が消えるのを待つ（読み込み中の画面の文字を本文として読んで落ちるのを防ぐ。2026-12-11 の 05-021） */
+export async function waitLoaded(page: Page): Promise<void> {
+  await expect(main(page).getByText('読み込んでいます…')).toHaveCount(0, { timeout: 15_000 });
+}
+/** main の文字（空白はそのまま）。読み込みが終わってから読む */
+export async function mainInnerText(page: Page): Promise<string> {
+  await waitLoaded(page);
+  return main(page).innerText();
+}
 
 /** ボタンを押し、経路への書き込み（GET 以外）の応答を待つ */
 export async function clickAndWait(page: Page, target: Locator, path: string | RegExp): Promise<APIResponse | import('@playwright/test').Response> {
@@ -547,7 +556,7 @@ export const unenteredDialog = (page: Page) => page.getByRole('dialog', { name: 
 export const nameCheckDialog = (page: Page) => page.getByRole('dialog', { name: /ほかのお子さんの名前/ });
 /** 区分の表示（「発達過程区分：」のあとの文字） */
 export async function categoryLabel(page: Page): Promise<string> {
-  const text = (await main(page).innerText()).replace(/\s+/g, ' ');
+  const text = (await mainInnerText(page)).replace(/\s+/g, ' ');
   const m = /発達過程区分[：:]\s*(.+?)(（|\(|$)/.exec(text);
   return m ? m[1].trim() : '';
 }
@@ -595,6 +604,7 @@ export async function finalize(page: Page, opts: { acceptUnentered?: boolean; ac
 export async function openPhysical(page: Page, className?: string) {
   await page.goto('/staff/growth/physical');
   await expect(page.getByRole('heading', { name: '身体記録', level: 1 })).toBeVisible();
+  await waitLoaded(page);
   if (className) await main(page).getByRole('combobox', { name: 'クラス' }).selectOption({ label: className });
 }
 export const physChild = (page: Page, child: string) => main(page).getByRole('button', { name: new RegExp(`^\\[.?\\]\\s*${child}`) });
@@ -692,11 +702,12 @@ export const childHeading = (page: Page) => main(page).getByRole('heading', { le
 
 /** main の文字を行で読み、re に当たる最初の行（無ければ空） */
 export async function lineOf(page: Page, re: RegExp): Promise<string> {
-  const lines = (await main(page).innerText()).split('\n').map((l) => l.trim());
+  const lines = (await mainInnerText(page)).split('\n').map((l) => l.trim());
   return lines.find((l) => re.test(l)) ?? '';
 }
 /** 身体記録画面の「未実施：…」の行 */
 export async function unrecordedLine(page: Page): Promise<string> {
+  await waitLoaded(page);
   const t = await main(page).getByText(/^未実施[：:]/).first().innerText().catch(() => '');
   return t || lineOf(page, /^未実施[：:]/);
 }
@@ -706,7 +717,7 @@ export async function overdueNotice(page: Page): Promise<string> {
 }
 /** 発達チェック一覧の、予定日が近い園児の知らせの行（状態の列の「予定日が近い」は数えない） */
 export async function soonNotice(page: Page): Promise<string> {
-  const lines = (await main(page).innerText()).split('\n').map((l) => l.trim());
+  const lines = (await mainInnerText(page)).split('\n').map((l) => l.trim());
   return lines.find((l) => /予定日が近い/.test(l) && l !== '予定日が近い' && /名/.test(l)) ?? '';
 }
 
