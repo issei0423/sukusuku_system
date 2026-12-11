@@ -33,6 +33,18 @@ GitHub Actions と本番の VM の決まりは、ハーネスとは別に `AGENT
 
 自分の個人設定（Codex なら `~/.codex/AGENTS.md`）に、「sukusuku_system では、作業の前に `agent-harness/light.md` を読んで従う」と書く。
 
+## スキルの入れ方（任意）
+
+`skills/` に、特定の仕事のためのスキル（手順書とスクリプト）を置く。いまあるのは `skills/test-spec/`（テスト仕様書と受け入れテストを、足す・直す・回す・確かめる）。**入れるかどうかは、使う人が自分で決める。** 入れていなくても、`AGENTS.md`・`CLAUDE.md` の決まりには影響しない。
+
+- **Claude Code**：`skills/test-spec` のフォルダごと、次のどちらかへ写す
+  - このリポジトリだけで使う：`.claude/skills/test-spec`（`.claude/` は `.gitignore` 済みで、commit されない）
+  - どのリポジトリでも使う：`~/.claude/skills/test-spec`
+  
+  写したあと Claude Code を開き直す。写したものは pull しても新しくならないので、`skills/test-spec` が変わったら写し直す
+- **ほかのエージェント（Codex など）**：スキルの仕組みが無ければ、`skills/test-spec/SKILL.md` を読ませる（「テスト仕様書を直す前に `agent-harness/skills/test-spec/SKILL.md` を読んで従う」と頼む）
+- `SKILL.md` に書いたパス（`agent-harness/skills/test-spec/...`）は、リポジトリの直下からの道で、このリポジトリのファイルを指す。写し先のフォルダは、スキルとして読ませるためのもの
+
 ## 自分に合わせて変える
 
 - `light.md` はみんなで使うので、自分の都合では直さない。許す操作などを変えたいときは、`CLAUDE.local.md` に「`light.md` の許す操作は、次のとおりに読み替える：…」と書く
