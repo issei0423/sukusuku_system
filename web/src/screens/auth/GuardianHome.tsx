@@ -3,9 +3,10 @@
  * 典拠：基本設計書.md「画面の一覧」(3-2)「自児の情報とチャットへの導線」、
  *      詳細設計書「保護者ホーム（「きょう」）」(2-5)、基本設計書「保護者ホームの『きょう』」(3-5)
  *
- * 開いている園児の「きょう」の区画（日付・園児名・連絡帳の要約と未読。contact/TodayCard.tsx）を置く。
- * お子さまが2人以上なら、日付の下に名前のタブを出して切り替える（縦に全部積まない）。選んだお子さまは画面をまたいで保ち、
- * 下のタブの「連絡帳」「成長」の行き先になる。
+ * 紐づく園児（有効・猶予中）ごとの「きょう」の区画（日付・園児名・連絡帳の要約と未読。contact/TodayCard.tsx）を、
+ * 上の子（年上）から縦に並べて同時に見せる。きょうだいを切り替える操作は置かない（図/画面詳細図「保護者ホーム」(2-7) 項目1、
+ * 基本設計書「画面体系図」(3-3)。切り替え式だと、いま誰の情報を見ているのかを取り違える）。
+ * 下のタブの「連絡帳」「成長」の行き先は、いま見ているお子さま（連絡帳・成長の記録を開いた子。まだなら上の子。layouts/GuardianLayout.tsx）。
  * 「ねた」「おきた」などは、園が記録した時点で知らせ（contact）を受けて読み直す。
  * 日誌は園内の記録で、保護者へ共有しない。以前の「共有された記録」（日誌へのリンク）の区画は外した
  * （詳細設計書「日誌の画面（作り直し）」(2-13 (1))）。保護者へは連絡帳の「きょう」で届ける。
@@ -28,11 +29,11 @@ import { ACCOUNT_CHANGED_TEXT } from '../../messages';
 import { formatAge, today } from '../../api/util';
 import TodayCard from '../contact/TodayCard';
 import { useGuardianChild } from '../../guardianChild';
+import type { GuardianHomeRow } from '../../api/shapes';
 
 export default function GuardianHome() {
   const { user } = useSession();
-  // お子さまが2人以上のときに、いま開いている子（園児の ID）。画面をまたいで保つ（layouts/GuardianLayout.tsx）。選んでいなければ先頭
-  const { childId: selected, setChildId, reportContactNew } = useGuardianChild();
+  const { reportContactNew } = useGuardianChild();
   const accountChanged = (useLocation().state as { accountChanged?: boolean } | null)?.accountChanged === true;
   /*
    * 開いたままでも、連絡帳（家庭からの確認・ねた・おきた・きょうのようす）・チャットの未読・発達と身体測定が
@@ -42,15 +43,11 @@ export default function GuardianHome() {
   const { data, error, loading } = useAsync(() => api.guardianHome(user!), [user?.account_id],
     { refreshMs: AUTO_REFRESH_MS, live: onLive('contact', 'chat', 'development', 'physical') });
 
-  // いま開いている園児。お子さまが2人以上のときは名前のタブで切り替える（縦に全部積まない）。選んでいる子がいなくなったら先頭に戻す
-  const current = data?.find((x) => x.child.child_id === selected) ?? data?.[0];
-  const currentId = current?.child.child_id ?? '';
-
   /*
-   * 画面を開いたとき（表示した最初と、タブを前に出したとき）に、開いている園児の今日のページを開いた時刻を残す。
+   * 画面を開いたとき（表示した最初と、タブを前に出したとき）に、表示している園児ごとに、今日のページを開いた時刻を残す
+   * （図/画面詳細図「保護者ホーム」(2-7) の「この区画を表示したときに、…開いた時刻を書き換える」）。
    * 知らせを受けた読み直しでは残さない（決めたこと D-23）。開く前からの新しいものの数を持っておき、
-   * 開いている間に届いたものと足して「新しく n 件」に出す。
-   * お子さまが2人以上のときは、名前のタブで開いた子だけを残す（開いていない子の新しいものを、見ないまま消さない）
+   * 開いている間に届いたものと足して「新しく n 件」に出す。あとから足したお子さまは、その区画が出たときに残す
    */
   const before = useRef<Record<string, number>>({});
   /** 開いた時刻を残したときに出していた応答（園児ごと）。これより後の応答は、残したあとに届いたものだけを数える */
@@ -62,28 +59,36 @@ export default function GuardianHome() {
     if (base === undefined) return current;
     return shown === markedData.current[childId] ? base : base + current;
   };
-  // 開いている園児の「新しく n 件」を、下のタブの「連絡帳」に字で添えるため、レイアウトへ知らせる
-  const shownNew = current ? newCount(data, currentId, current.today.unread_contact) : 0;
+  // 園児ごとの「新しく n 件」を、下のタブの「連絡帳」に字で添えるため、レイアウトへ知らせる
+  const counts = (data ?? []).map((x) => [x.child.child_id, newCount(data, x.child.child_id, x.today.unread_contact)] as const);
+  const countsKey = counts.map(([id, n]) => `${id}:${n}`).join('|');
   useEffect(() => {
-    if (currentId) reportContactNew(currentId, shownNew);
-  }, [currentId, shownNew, reportContactNew]);
+    for (const [id, n] of counts) reportContactNew(id, n);
+    // 数が変わったときだけ知らせる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countsKey, reportContactNew]);
+  const childKey = (data ?? []).map((x) => x.child.child_id).join('|');
   useEffect(() => {
-    if (!user || !data || !currentId) return;
-    const mark = () => {
+    if (!user || !data || !childKey) return;
+    // 区画がまだ開いた印を持たない園児（最初・あとから足した園児）だけを残す。force のときは全員
+    const mark = (force: boolean) => {
       const shown = latestData.current;
-      const h = shown?.find((x) => x.child.child_id === currentId);
-      if (!shown || !h) return;
-      before.current[currentId] = newCount(shown, currentId, h.today.unread_contact);
-      void api.markContactRead(user, currentId, today()).catch(() => undefined);
-      markedData.current[currentId] = shown;
+      if (!shown) return;
+      for (const h of shown) {
+        const id = h.child.child_id;
+        if (!force && before.current[id] !== undefined) continue;
+        before.current[id] = newCount(shown, id, h.today.unread_contact);
+        void api.markContactRead(user, id, today()).catch(() => undefined);
+        markedData.current[id] = shown;
+      }
     };
-    if (before.current[currentId] === undefined) mark();
-    const onVisible = () => { if (document.visibilityState === 'visible') mark(); };
+    mark(false);
+    const onVisible = () => { if (document.visibilityState === 'visible') mark(true); };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-    // 開いている園児が変わったときだけ付け直す（読み直しのたびに付け直さない）
+    // 園児の顔ぶれが変わったときだけ付け直す（読み直しのたびに付け直さない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.account_id, currentId]);
+  }, [user?.account_id, childKey]);
   if (loading) return <Loading />;
   if (error) return <ErrorBox text={error} />;
   if (!data) return null;
@@ -92,23 +97,19 @@ export default function GuardianHome() {
     return <Empty text="お子さまの紐づけがありません。園へお問い合わせください。" />;
   }
 
-  const h = current ?? data[0];
-
-  const switcher = data.length > 1 && (
-    <div className="guardian-child-tabs" role="group" aria-label="お子さまの切り替え">
-      {data.map((x) => (
-        <button type="button" key={x.child.child_id} aria-pressed={x.child.child_id === h.child.child_id}
-          onClick={() => setChildId(x.child.child_id)}>{x.child.child_name}</button>
-      ))}
-    </div>
+  // 園児ごとの区画。2人以上は、年上の子から縦に並べる（サーバが年上の子から返す。server/contact_scope.go の guardianContactChildren）
+  const card = (h: GuardianHomeRow, place: 'only' | 'first' | 'next') => (
+    <TodayCard key={h.child.child_id} today={h.today} ageText={formatAge(h.child.birth_date, today())} place={place} />
   );
 
   return (
     <div className="guardian-home">
       {/* 別のタブで別のアカウントにログインし直されたため、このタブも切り替えたとき（App.tsx） */}
       {accountChanged && <Alert soft>{ACCOUNT_CHANGED_TEXT}</Alert>}
-      {/* 園児1人の「きょう」（詳細設計書 (2-5)）。行き先（連絡帳・成長・チャット・配布物）は、画面の下のタブから */}
-      <TodayCard today={h.today} switcher={switcher} ageText={formatAge(h.child.birth_date, today())} />
+      {/* 園児ごとの「きょう」（詳細設計書 (2-5)）。行き先（連絡帳・成長・チャット・配布物）は、画面の下のタブから */}
+      {data.length === 1
+        ? card(data[0], 'only')
+        : <div className="guardian-home-children">{data.map((h, i) => card(h, i === 0 ? 'first' : 'next'))}</div>}
 
       {/* 緊急の連絡は電話で行う。通知の到達性には限界がある（利用規約 第4条） */}
       <p className="guardian-contact-note">

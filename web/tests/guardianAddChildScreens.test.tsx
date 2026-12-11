@@ -81,25 +81,33 @@ describe('保護者のメニュー：お子さまの追加', () => {
     expect(await screen.findByText(ADD_CHILD_TEXT.added('遠藤 花子'))).toBeTruthy();
     // ダイアログを閉じ、保護者ホームを読み直す（その園児の区画が増える）
     await waitFor(() => expect(screen.queryByRole('dialog', { name: ADD_CHILD_TEXT.title })).toBeNull());
-    // 2人になると名前のタブが出る。開いているのは1人だけで、もう1人はタブで切り替えると区画が出る
-    const tabs = await screen.findByRole('group', { name: 'お子さまの切り替え' }, { timeout: 3000 });
-    const hanako = within(tabs).getByRole('button', { name: '遠藤 花子' });
-    if (hanako.getAttribute('aria-pressed') === 'true') fireEvent.click(within(tabs).getByRole('button', { name: '西田 太郎' }));
-    await waitFor(() => expect(within(tabs).getByRole('button', { name: '遠藤 花子' }).getAttribute('aria-pressed')).toBe('false'));
-    expect(screen.queryByRole('region', { name: '遠藤 花子さんのきょう' })).toBeNull();
-    fireEvent.click(within(tabs).getByRole('button', { name: '遠藤 花子' }));
+    // 2人になると、区画を年上の子から縦に並べて同時に出す。名前のタブ（切り替え）は置かない
     expect(await screen.findByRole('region', { name: '遠藤 花子さんのきょう' }, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '西田 太郎さんのきょう' })).toBeTruthy();
+    // 年上の子（遠藤 花子）が上
+    expect(screen.getAllByRole('region', { name: /さんのきょう$/ }).map((r) => r.getAttribute('aria-label')))
+      .toEqual(['遠藤 花子さんのきょう', '西田 太郎さんのきょう']);
+    expect(screen.queryByRole('group', { name: 'お子さまの切り替え' })).toBeNull();
     expect(link('G001', 'C002')).toMatchObject({ link_status: '1', relationship: '母' });
 
-    // 下のタブの「連絡帳」「成長」は、いま見ているお子さま（遠藤 花子）へ行く。画面を移って戻っても、選んだ子のまま
+    // 下のタブの「連絡帳」「成長」は、いま見ているお子さま（まだどちらも開いていないので、上の子の遠藤 花子）へ行く。
+    // メニューには、園児ごとの「〇〇の連絡帳」「〇〇の成長の記録」が並ぶ
     const nav = screen.getByRole('navigation', { name: '主な画面' });
     expect(within(nav).getByRole('link', { name: /連絡帳/ }).getAttribute('href')).toBe('/guardian/contact/C002');
     expect(within(nav).getByRole('link', { name: /成長/ }).getAttribute('href')).toBe('/guardian/growth/C002');
-    fireEvent.click(within(nav).getByRole('link', { name: /連絡帳/ }));
-    await screen.findByText('遠藤 花子の連絡帳', undefined, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }));
+    const menu = screen.getByRole('dialog', { name: 'メニュー' });
+    expect(within(menu).getByRole('link', { name: '遠藤 花子の連絡帳' }).getAttribute('href')).toBe('/guardian/contact/C002');
+    expect(within(menu).getByRole('link', { name: '遠藤 花子の成長の記録' }).getAttribute('href')).toBe('/guardian/growth/C002');
+    expect(within(menu).getByRole('link', { name: '西田 太郎の連絡帳' }).getAttribute('href')).toBe('/guardian/contact/C001');
+    fireEvent.click(within(menu).getByRole('link', { name: '西田 太郎の連絡帳' }));
+    await screen.findByText('西田 太郎の連絡帳', undefined, { timeout: 3000 });
+    // 西田 太郎の連絡帳を開いたので、下のタブはそのお子さまへ行く
+    await waitFor(() => expect(within(nav).getByRole('link', { name: /成長/ }).getAttribute('href')).toBe('/guardian/growth/C001'));
     expect(within(nav).getByRole('link', { name: /連絡帳/ }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(nav).getByRole('link', { name: /きょう/ }));
-    expect(await screen.findByRole('region', { name: '遠藤 花子さんのきょう' }, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '西田 太郎さんのきょう' }, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '遠藤 花子さんのきょう' })).toBeTruthy();
   });
 
   it('誤り（すでに追加した園児・使用済みのコード）はダイアログの中に出し、追加の操作を出さない', async () => {
