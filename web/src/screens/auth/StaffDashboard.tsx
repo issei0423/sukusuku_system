@@ -7,6 +7,7 @@
  * 見た目は、1行に1件の罫線の一覧。残りのある行は項目名を太字に、0 件の行は補足の色の細字にして、箱や色の札を使わずに強さを分ける。
  * 差し戻された日誌は一般にのみ、承認待ちの日誌は管理者にのみ表示する（同 項目2・8）。
  */
+import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAsync, AUTO_REFRESH_MS } from '../../hooks';
 import { onLive } from '../../live';
@@ -30,7 +31,8 @@ const countClass = (n: number) => `num nowrap ${n > 0 ? 'dashboard-count' : 'das
  * 行の「開く」。行ごとにくり返す操作なので、枠のないテキストボタンにして進む印を文字の後ろに添える（w4 の m3）。
  * 印は読み上げないので、名前は「開く」のまま
  */
-const OpenLink = ({ to }: { to: string }) => <Link className="btn btn-sm btn-quiet" to={to}>開く<ForwardIcon /></Link>;
+const OpenLink = ({ to, label = '開く' }: { to: string; label?: string }) =>
+  <Link className="btn btn-sm btn-quiet" to={to}>{label}<ForwardIcon /></Link>;
 
 export default function StaffDashboard() {
   const { user } = useSession();
@@ -71,7 +73,11 @@ export default function StaffDashboard() {
    * 0 件の行を消すと、0 件なのか、その項目を見られないのかが分からない（GitHub Issue #178 の 6）。
    * 【仮置き】設計の表に無い「未対応の個人チャット」も、ほかの行にそろえて 0 件で出す（web/仮置き値.md）
    */
-  const rows: { label: string; note?: string; count: number; unit: string; to: string; noScope?: boolean }[] = [
+  const rows: { label: string; note?: string; count: number; unit: string; to: string; noScope?: boolean;
+    /** 件数のセルの中身（折り返してよい形）。省略すると「<count> <unit>」 */
+    countText?: ReactNode;
+    /** ボタンの名前。省略すると「開く」 */
+    openLabel?: string }[] = [
     // 一般にのみ表示する。数えるのは自分が書いて差し戻されたもの。開いた一覧も自分が書いたものに絞り、期間を問わない（GitHub Issue #174）
     // 旧「未読のチャット」の行は置かない（職員ダッシュボードの項目表 (2-6) に無い。同 項目3 の「旧『未読のチャット』」は未対応の個人チャットに替わった。GitHub Issue #268）
     ...(user.role !== '1'
@@ -83,13 +89,17 @@ export default function StaffDashboard() {
           note: data.pendingOwn > 0 ? `（うち自分の申請 ${data.pendingOwn}件：ほかの管理者へ）` : undefined,
           count: data.pending, unit: '件', to: '/staff/admin/approval' }]
       : []),
+    // ボタンの名前は、図の「チャットへ」にそろえる（図/画面詳細図「職員ダッシュボード」(2-6) の図。決定事項 2026-12-11）
     { label: '未対応の個人チャット', note: unhandledNote, count: data.unhandledChat, unit: '件',
-      to: firstUnhandled ? `/staff/chat?room=${firstUnhandled.chat_room_id}` : '/staff/chat' },
+      to: firstUnhandled ? `/staff/chat?room=${firstUnhandled.chat_room_id}` : '/staff/chat', openLabel: 'チャットへ' },
     // 数える範囲は、参照できる園児の全体。管理者は全クラス、一般は担当クラス（GitHub Issue #125）
-    { label: '発達チェックの未実施', count: data.devOverdue, unit: '名', to: '/staff/growth' },
-    // 予定日まで設定の日数（dev.notice_days_before）以内。「過ぎた（未実施）」とは分けて数える
-    // （画面詳細図「職員ダッシュボード」(2-6) 項目4）
-    { label: '発達チェックの予定日が近い', count: data.devNear, unit: '名', to: '/staff/growth' },
+    /*
+     * 1つの行に「予定日が近い」と「過ぎた」を分けて人数で出す（画面詳細図「職員ダッシュボード」(2-6) 項目4・図の「発達チェック 予定日が近い 2名・過ぎた 1名」）。
+     * 近い＝予定日まで設定の日数（dev.notice_days_before）以内、過ぎた＝予定日を過ぎても確定した記録が無い園児の未実施。
+     * 記録の中の「未確認」は含めない。行の名前は同 項目4 の名前
+     */
+    { label: '発達チェックの予定日が近い・過ぎた園児', count: data.devNear + data.devOverdue, unit: '名', to: '/staff/growth',
+      countText: <><span className="nowrap">予定日が近い {data.devNear} 名</span>・<span className="nowrap">過ぎた {data.devOverdue} 名</span></> },
     // 【仮置き】起票したヒヤリハットが下書きのまま（申請していない）ものも数え、名前もそれに合わせる
     // （設計の名前は画面詳細図「職員ダッシュボード」(2-6) 項目9 の「ヒヤリハット未起票の異常時の記録」。web/仮置き値.md。GitHub Issue #142 の 5）
     { label: 'ヒヤリハット未起票・下書きのままの異常時の記録', count: data.abnormalWithoutDiary, unit: '件', to: '/staff/nap/abnormal' },
@@ -172,8 +182,10 @@ export default function StaffDashboard() {
                     {r.label}{!r.noScope && scopeNote(scope)}
                     {r.note && <div className="muted">{r.note}</div>}
                   </td>
-                  <td className={countClass(r.count)}>{r.count} {r.unit}</td>
-                  <td className="nowrap"><OpenLink to={r.to} /></td>
+                  <td className={r.countText ? countClass(r.count).replace(' nowrap', '') : countClass(r.count)}>
+                    {r.countText ?? `${r.count} ${r.unit}`}
+                  </td>
+                  <td className="nowrap"><OpenLink to={r.to} label={r.openLabel} /></td>
                 </tr>
               ))}
             </tbody>

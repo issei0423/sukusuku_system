@@ -108,7 +108,7 @@ describe('職員ダッシュボード（一般）', () => {
     expect(document.body.textContent).not.toContain('承認待ち');
     expect(rowOf('差し戻された日誌')).toBeTruthy();
     for (const label of ['家庭からの連絡', '園からのひとことを送っていない園児', '午睡中の園児', '差し戻された日誌', '未対応の個人チャット',
-      '発達チェックの未実施', 'ヒヤリハット未起票']) {
+      '発達チェックの予定日が近い・過ぎた園児', 'ヒヤリハット未起票']) {
       expect(rowOf(label)?.textContent, label).toContain('（担当クラス）');
     }
     const common = screen.getByRole('heading', { name: 'よく使う' }).closest('section')!;

@@ -175,12 +175,15 @@ describe('画面', () => {
     await saveSetting('dev.notice_days_before', '7');
   });
 
-  it('職員ダッシュボード：「発達チェックの予定日が近い」の行を、未実施とは別に出す', async () => {
+  it('職員ダッシュボード：発達チェックの行に、「予定日が近い」と「過ぎた」を分けて人数で出す（画面詳細図 (2-6) 項目4）', async () => {
     open('/staff', teacher);
     await settled();
     await waitFor(() => {
-      expect(document.body.textContent).toContain('発達チェックの予定日が近い');
-      expect(document.body.textContent).toContain('発達チェックの未実施');
+      const tr = Array.from(document.querySelectorAll('tr')).find((r) => r.textContent?.includes('発達チェックの予定日が近い'));
+      expect(tr?.textContent).toMatch(/予定日が近い \d+ 名・過ぎた \d+ 名/);
     }, { timeout: 3000 });
+    // 行は1つ。「発達チェックの未実施」の行は置かない
+    expect(Array.from(document.querySelectorAll('tr')).filter((r) => r.textContent?.includes('発達チェックの予定日が近い')).length).toBe(1);
+    expect(document.body.textContent).not.toContain('発達チェックの未実施');
   });
 });

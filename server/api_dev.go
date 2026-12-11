@@ -250,6 +250,9 @@ func (a *app) handleDevelopmentList(w http.ResponseWriter, r *http.Request) {
 		Near bool `json:"near"`
 		// いちばん新しい記録（下書きを含む）に残っている未入力の項目数。未入力はチェック漏れの対象（基本設計書 5-7）
 		Unfilled int `json:"unfilled"`
+		// 次回の予定日を手で上書きしている。一覧の「次回の予定日」に「手動上書き」と添える
+		// （図/画面詳細図「発達チェック一覧画面」(6-1) 項目6「上書きの印」）
+		IsManualOverride bool `json:"isManualOverride"`
 	}
 	out := []listRow{}
 	for _, c := range children {
@@ -264,10 +267,14 @@ func (a *app) handleDevelopmentList(w http.ResponseWriter, r *http.Request) {
 	for i := range out {
 		childID := out[i].Child.ChildID
 
-		var scheduled sql.NullString
-		a.db.QueryRow(`SELECT scheduled_on FROM t_development_schedule
-			WHERE child_id = ? ORDER BY scheduled_on DESC LIMIT 1`, childID).Scan(&scheduled)
+		var (
+			scheduled sql.NullString
+			manual    sql.NullBool
+		)
+		a.db.QueryRow(`SELECT scheduled_on, is_manual_override FROM t_development_schedule
+			WHERE child_id = ? ORDER BY scheduled_on DESC LIMIT 1`, childID).Scan(&scheduled, &manual)
 		out[i].ScheduledOn = nullStr(scheduled)
+		out[i].IsManualOverride = manual.Valid && manual.Bool
 
 		// 前回の実施日と「未実施」の判定は、確定した記録で見る。下書きは実施にならない
 		var last sql.NullString
