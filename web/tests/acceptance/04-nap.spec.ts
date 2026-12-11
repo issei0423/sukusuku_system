@@ -308,7 +308,8 @@ test.describe('午睡チェック画面：開始と出し分け', () => {
     await dialog.getByRole('textbox', { name: /氏名/ }).fill('受入テスト フリー');
     await dialog.getByRole('textbox', { name: /ログインID/ }).fill('free04003@hoiku.example.jp');
     await dialog.getByRole('combobox', { name: /ロール/ }).selectOption({ label: '一般（保育士）' });
-    await dialog.getByRole('combobox', { name: /担当クラス/ }).selectOption({ label: '割り当てない' });
+    // 典拠：図/画面詳細図「職員アカウント管理画面」の担当クラス「先頭の選択肢は『割り当てない（フリー）』」
+    await dialog.getByRole('combobox', { name: /担当クラス/ }).selectOption({ label: '割り当てない（フリー）' });
     await dialog.getByRole('button', { name: '発行する' }).click();
     await expect(dialog.getByRole('button', { name: '発行する' })).toHaveCount(0, { timeout: 15_000 }).catch(() => undefined);
     const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog'));
