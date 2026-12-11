@@ -66,8 +66,10 @@ for (const { tag, scene, email, home } of [
     await page.keyboard.type('pass1234');
     const remember = page.getByRole('checkbox', { name: 'ログイン状態を保持する' });
     await tabTo(page, remember);
+    // 初期値は、職員用トップはオフ・保護者用トップはオン（図/画面詳細図 (2-1) 項目4）。Space で入れ替わる
+    if (tag === 'guardian') await expect(remember).toBeChecked(); else await expect(remember).not.toBeChecked();
     await page.keyboard.press('Space');
-    await expect(remember).toBeChecked();
+    if (tag === 'guardian') await expect(remember).not.toBeChecked(); else await expect(remember).toBeChecked();
     await tabTo(page, page.getByRole('button', { name: 'ログイン', exact: true }));
     await page.keyboard.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('data-review-route', home);

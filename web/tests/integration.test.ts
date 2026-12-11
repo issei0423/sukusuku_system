@@ -478,7 +478,7 @@ run('Go サーバとの結合', () => {
       // 手続きを終えるまで、園児名などの参照表は持たない
       expect(http.visibleChildren(dummy)).toHaveLength(0);
       await expect(http.api.listChildren(dummy)).rejects.toMatchObject({ kind: 'password_change_required' });
-      await expect(http.api.listChildren(dummy)).rejects.toThrow('パスワードを変更してください');
+      await expect(http.api.listChildren(dummy)).rejects.toThrow('パスワードの変更が完了するまで、他の機能はご利用いただけません。');
       expect(seen).toContain('password_change_required');
       // 開き直しても、手続きの途中として復元される（画面がパスワードの変更へ案内できる）
       expect((await http.api.bootstrap())?.is_temp_password).toBe(true);
