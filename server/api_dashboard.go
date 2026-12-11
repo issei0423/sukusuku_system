@@ -115,7 +115,7 @@ func (a *app) handleStaffSummary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 発達チェックの未実施。園児ごとに最新の予定日で判定し、発達チェック一覧の「未実施」と同じ数にする
+	// 発達チェックの未実施。園児ごとに最新の予定日で判定し、発達チェック一覧の「園児の未実施」と同じ数にする
 	// （判定は api_dev.go の devOverdue。過去の予定をすべて数えると一覧と食い違う。GitHub Issue #164）
 	overdueCount, nearCount := 0, 0
 	noticeDays := a.settingInt("dev.notice_days_before", 7)

@@ -5,6 +5,9 @@
  *
  * チェック漏れの対象になるのは未入力のみ。「未確認」は結果として保持された状態であり、
  * 漏れではない（基本設計書 5-7）。
+ *
+ * 「園児の未実施」（状態の列）と「項目の漏れ」（別の列）は分けて数え、どちらを数えているかを表示名で示す
+ * （図/画面詳細図「発達チェック一覧画面」(6-1) 項目5。基本設計書「発達チェックの実施」(4-9)）。
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -59,7 +62,7 @@ export default function DevListScreen() {
       </div>
 
       {/*
-        チェック漏れを強調する。漏れは誤り・安全ではないので、赤でなく期限切れ・漏れの帯（札の「未実施」の .tag-warn と同じ色。見直し m7a-13）。
+        チェック漏れを強調する。漏れは誤り・安全ではないので、赤でなく期限切れ・漏れの帯（札の「園児の未実施」の .tag-warn と同じ色。見直し m7a-13）。
         読み上げの領域（role）は付けない。開いたときからある文で、あとから出る知らせではないため
       */}
       {overdue.length > 0 && (
@@ -91,9 +94,11 @@ export default function DevListScreen() {
             <thead>
               <tr>
                 <th scope="col">園児</th>{showClass && <th scope="col">クラス</th>}
-                {/* 何の時点の月齢かを書く。画面によって基準が違い、食い違って見えるため（GitHub Issue #124） */}
-                <th scope="col">月齢<span className="weak">（予定日の時点）</span></th>
-                <th scope="col">前回の実施日</th><th scope="col">次回の予定日</th><th scope="col">状態</th><th scope="col">操作</th>
+                {/* 何の時点の月齢かを書く。画面によって基準が違い、食い違って見えるため（GitHub Issue #124）。
+                    予定日の月齢は目安（チェック項目は実施日の時点の月齢で決まる。画面詳細図「発達チェック一覧画面」(6-1) の列名） */}
+                <th scope="col">月齢<span className="weak">（予定日の時点。目安）</span></th>
+                <th scope="col">前回の実施日</th><th scope="col">次回の予定日</th><th scope="col">状態</th>
+                <th scope="col">項目の漏れ</th><th scope="col">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -104,16 +109,23 @@ export default function DevListScreen() {
                   {/* 月齢は基準日を予定日として算出する。現在日ではない（基本設計書 4-8） */}
                   <td className="nowrap">{formatAge(r.child.birth_date, r.scheduledOn ?? today())}</td>
                   <td className="nowrap">{r.lastCheckedOn ? formatYMD(r.lastCheckedOn) : '―'}</td>
-                  <td className="nowrap">{r.scheduledOn ? formatYMD(r.scheduledOn) : '―'}</td>
                   <td className="nowrap">
+                    {r.scheduledOn ? formatYMD(r.scheduledOn) : '―'}
+                    {/* 予定日を手で上書きした園児の印（同 項目6。上書きの理由の欄は、モックアップでは作らない：同 (12-1) の 6-3 項目9） */}
+                    {r.isManualOverride && <> <Tag label="手動上書き" /></>}
+                  </td>
+                  <td className="nowrap">
+                    {/* 予定日を過ぎても確定した記録が無い園児（下書きだけの園児も含む）は「園児の未実施」（同 項目5） */}
                     {r.overdue
-                      ? <Tag label="未実施" className="tag-warn" />
+                      ? <Tag label="園児の未実施" className="tag-warn" />
                       : r.near
                         ? <Tag label="予定日が近い" className="tag-applied" />
                         : <Tag label="予定どおり" className="tag-plain" />}
+                  </td>
+                  <td className="nowrap">
                     {/* 未入力はチェック漏れの対象。未確認は含めない（基本設計書 5-7） */}
-                    {/* 未実施・未入力（チェック漏れ）は期限・漏れ・誤りの札（.tag-warn）。安全の印（.tag-alert）とは分ける（見直し m7c-09） */}
-                    {r.unfilled > 0 && <> <Tag label={`未入力 ${r.unfilled} 件`} className="tag-warn" /></>}
+                    {/* 園児の未実施・項目の漏れ（チェック漏れ）は期限・漏れ・誤りの札（.tag-warn）。安全の印（.tag-alert）とは分ける（見直し m7c-09） */}
+                    {r.unfilled > 0 ? <Tag label={`項目の漏れ ${r.unfilled} 件`} className="tag-warn" /> : '―'}
                   </td>
                   <td className="nowrap">
                     {/* 行ごとにくり返す操作なので塗らず、トーナルにする（r2c-03） */}
@@ -128,11 +140,11 @@ export default function DevListScreen() {
 
       <section className="note">
         <div className="muted">
-          「未実施」は、予定日を過ぎても記録が1件も入っていない状態を指します。
+          「園児の未実施」は、予定日を過ぎても確定した記録が無い状態を指します（下書きだけの園児も含みます）。
           記録の中の「未確認」は入力済みの結果であり、未実施には含みません。
           {/* 「未確認」は結果として保持する状態で、漏れではない（基本設計書「発達チェック・身体測定」(5-7)） */}
           {/* 下書きの保存していない項目も未入力に数える（要件定義書「チェック漏れの強調」(4-5-2)。GitHub Issue #143） */}
-          「未入力」は、いちばん新しい記録（下書きを含む）に、結果を入れていない項目が残っている状態を指します。
+          「項目の漏れ」は、いちばん新しい記録（下書きを含む）に、結果を入れていない項目が残っている数です。
           入力画面の「未入力の項目」と同じ数です。
           <br />
           月齢は、次回の予定日の時点で表示しています（予定日が無いときは今日の時点）。

@@ -3115,6 +3115,8 @@ export const devApi = {
           overdue,
           near,
           unfilled,
+          // 次回の予定日を手で上書きしているか（画面詳細図「発達チェック一覧画面」(6-1) 項目6）。サーバ側は handleDevelopmentList
+          isManualOverride: sch?.is_manual_override ?? false,
         };
       });
     return ok(rows);
@@ -4569,7 +4571,7 @@ const dashboardApi = {
       ? { chat_room_id: unhandledRooms[0].chat_room_id, room_name: unhandledRooms[0].room_name }
       : null;
 
-    // 発達チェックの未実施。園児ごとに最新の予定日で判定し、発達チェック一覧の「未実施」と同じ数にする
+    // 発達チェックの未実施。園児ごとに最新の予定日で判定し、発達チェック一覧の「園児の未実施」と同じ数にする
     // （過去の予定をすべて数えると一覧と食い違う。GitHub Issue #164。サーバ側は server/api_dashboard.go）
     const devOverdue = [...visible].filter((childId) =>
       isDevOverdue(latestSchedule(childId)?.scheduled_on ?? null, lastConfirmedCheck(childId)?.checked_on ?? null)).length;

@@ -191,10 +191,12 @@ describe('職員ダッシュボードの園内のことは、0 件の行も出�
     await settled();
     const table = screen.getByRole('heading', { name: '園内のこと' }).closest('section')!;
     // 異常時の記録の行は、下書きのままのヒヤリハットも数えるため名前を変えた（GitHub Issue #142 の 5。web/仮置き値.md）
-    for (const label of ['差し戻された日誌', '未対応の個人チャット', '発達チェックの未実施（担当クラス）', 'ヒヤリハット未起票・下書きのままの異常時の記録']) {
+    for (const label of ['差し戻された日誌', '未対応の個人チャット', '発達チェックの予定日が近い・過ぎた園児（担当クラス）', 'ヒヤリハット未起票・下書きのままの異常時の記録']) {
       const row = Array.from(table.querySelectorAll('tr')).find((tr) => tr.textContent?.includes(label));
       expect(row, label).toBeTruthy();
-      expect(within(row!).getByRole('link', { name: '開く' })).toBeTruthy();
+      // チャットの行のボタン名は、図の「チャットへ」（図/画面詳細図「職員ダッシュボード」(2-6)。決定事項 2026-12-11）。ほかの行は「開く」
+      const button = label === '未対応の個人チャット' ? 'チャットへ' : '開く';
+      expect(within(row!).getByRole('link', { name: button })).toBeTruthy();
     }
     // 久保田（ひまわり組）に差し戻された日誌は無い。0 件のまま行に出る
     const returned = Array.from(table.querySelectorAll('tr')).find((tr) => tr.textContent?.includes('差し戻された日誌'))!;

@@ -116,6 +116,8 @@ type devListRow struct {
 	LastCheckedOn *string `json:"lastCheckedOn"`
 	Overdue       bool    `json:"overdue"`
 	Unfilled      int     `json:"unfilled"`
+	// 次回の予定日を手で上書きしている（api_dev_list_test.go）
+	IsManualOverride bool `json:"isManualOverride"`
 }
 
 func devListOf(t *testing.T, h http.Handler, c *http.Cookie, classID string) []devListRow {
