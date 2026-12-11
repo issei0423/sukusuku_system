@@ -1299,7 +1299,7 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await openDevList(page);
     await expect(page.getByRole('heading', { name: '発達チェック', level: 1 })).toBeVisible();
     // 全クラスの園児を「クラスを切り替えて」見られることを確かめる。一度に全員が並ぶことは求めない。
-    // 典拠：図/画面詳細図「発達チェック一覧画面」(6-1) 項目1「クラス」は「初期値：選べるクラスの先頭」のプルダウンで、フリーの一覧の見せ方（全クラスを一度に出すか）を書いていない。
+    // 典拠：図/画面詳細図「発達チェック一覧画面」(6-1) 項目1「クラス」は「初期値：自クラス」「一般（保育士）は自クラスのみ」のプルダウンで、フリーの一覧の見せ方（全クラスを一度に出すか）を書いていない。
     //       要件定義書「参照範囲の全体規定」(4-1-5)：クラスに属さない職員は全クラスを閲覧のみ（クラスごとに選べば全クラスを閲覧できる）
     const classSelect = main(page).getByRole('combobox', { name: 'クラス' });
     for (const [className, keys] of [['ひまわり組', ['A']], ['さくら組', ['B', 'D', 'E']], ['もも組', ['F']]] as const) {
@@ -1380,13 +1380,44 @@ test.describe('シート05 設定（予定日が近いとする日数）', () =>
     await row.getByRole('button', { name: '上書きする' }).click();
     await expect(row).toContainText(slash(addDays(T, 3)));
     // 「マスタを編集」は確かめない。典拠：図/画面詳細図「モックアップでは実装しないもの」(12-1) の 6-3 項目2・3「園の推奨（マスタ）の表示と編集」は「無い」
-    //   （「マスタを編集」は 6-3 項目3）。予定日が近いとする日数は、設定画面（管理者）(7-10) 項目12・13 の側だけを見る
+    //   （「マスタを編集」は 6-3 項目3）。外す範囲は「マスタを編集」まで。設定画面（管理者）(7-10) 項目12・13 での日数の変更と保存は、12-1 に無いので確かめる
+    // 典拠：図/画面詳細図「設定画面（管理者）」(7-10) 項目12「そのほかの設定値」（表示：…推奨頻度・健診の節目・予定日が近いとする日数…。処理：行を直す）・
+    //       項目13「保存する」（処理：確認ダイアログに変更の前後を示して保存し、操作ログへ記録する（機能種別「設定」）。処理結果：「保存しました」）。
+    //       操作ログの値は基本設計書「操作ログ（t_operation_log）」(5-9)：function_type は 9（設定）、operation_type は 2（変更）、変更前後は {"項目名": 値} の JSON 文字列
     await page.goto('/staff/admin/settings');
     const field = main(page).getByRole('row').filter({ hasText: /予定日が近い/ }).getByRole('spinbutton').or(main(page).getByRole('spinbutton', { name: /予定日が近い/ }));
+    await field.first().waitFor({ timeout: 10_000 }).catch(() => {});
     await expect.soft(main(page).getByText(/予定日が近い/).first(), '設定画面に「予定日が近いとする日数」').toBeVisible();
     const viaScreen = (await field.count()) > 0;
+    const DAYS_KEY = 'dev.notice_days_before';
+    if (viaScreen) {
+      const log0 = lastOpLogId();
+      await expect.soft(field, 'いまの値は 7').toHaveValue('7');
+      await field.fill('3');
+      await page.getByRole('button', { name: '保存する' }).click();
+      const confirm = page.getByRole('dialog', { name: '設定を保存しますか' });
+      await expect(confirm, '保存の前に確認ダイアログ').toBeVisible();
+      await expect.soft(confirm, '確認ダイアログに変更の前後（7 日 → 3 日）').toContainText(/予定日が近いとする日数[：:]\s*7\s*日\s*→\s*3\s*日/);
+      await confirm.getByRole('button', { name: '保存する' }).click();
+      await expect.soft(page.getByText('保存しました。').first(), '「保存しました」').toBeVisible();
+      await expect.soft(field, '保存したあとの欄の値は 3').toHaveValue('3');
+      expect.soft(setting(DAYS_KEY), '設定マスタに 3 が入る').toBe('3');
+      const logs = opLogsSince(log0).filter((l) => l.target_table === 'm_setting');
+      expect.soft(logs.length, '操作ログの行が1つ増える（設定）').toBe(1);
+      const lg = logs[0];
+      expect.soft(lg?.function_type, '機能種別は 9（設定）').toBe('9');
+      expect.soft(lg?.operation_type, '操作区分は 2（変更）').toBe('2');
+      const valueOf = (json: string | null | undefined) => { try { return String((JSON.parse(json ?? '{}') as Record<string, unknown>)[DAYS_KEY]); } catch { return `JSON でない：${json}`; } };
+      expect.soft(valueOf(lg?.before_value), '変更前の値は 7').toBe('7');
+      expect.soft(valueOf(lg?.after_value), '変更後の値は 3').toBe('3');
+    } else {
+      // 欄が無ければ NG（期待を外さない）。12-1 は設定画面 (7-10) 項目12・13 を外していない
+      test.info().annotations.push({ type: 'note', description: '設定画面に「予定日が近いとする日数」の入力欄が無く、日数の変更・確認ダイアログ・「保存しました」・操作ログを確かめられない（設定画面 (7-10) 項目12・13。12-1 に無いので NG として扱う）' });
+      expect.soft(viaScreen, '設定画面に「予定日が近いとする日数」の入力欄が無い（設定画面 (7-10) 項目12・13）').toBe(true);
+    }
+    if (viaScreen) await field.scrollIntoViewIfNeeded(); // 本文が内側でスクロールするので、確かめた欄が写る所まで送ってから撮る（README の「証跡」）
     await evidence(page, '05-041');
-    // 境目の動き（予定日が近いとする日数の「以内」）を、設定マスタの書き換えで確かめる。設定画面での変更と保存の確かめは、この回の対象にしない
+    // 境目の動き（予定日が近いとする日数の「以内」）を、設定マスタの書き換えで確かめる（設定画面での変更と保存は、上で確かめた）
     const set = (v: string) => sqlRun("UPDATE m_setting SET setting_value = ? WHERE setting_key = 'dev.notice_days_before'", v);
     set('3');
     await page.goto('/staff/growth');
@@ -1395,7 +1426,7 @@ test.describe('シート05 設定（予定日が近いとする日数）', () =>
     await page.goto('/staff/growth');
     expect.soft(await devCell(page, c.A.name, '状態'), '2日以内でなければ近くない').not.toBe('予定日が近い');
     set('7');
-    outOfScope(`「マスタを編集」は確かめていない：${OUT_121_MASTER}（6-3 項目3）。設定画面に入力欄が${viaScreen ? 'ある（日数の変更は設定マスタの書き換えで入れた）' : '無い'}`);
+    outOfScope(`「マスタを編集」は確かめていない：${OUT_121_MASTER}（6-3 項目3）`);
   });
 });
 
