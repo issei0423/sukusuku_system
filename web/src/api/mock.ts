@@ -1674,7 +1674,11 @@ export const chatApi = {
     }
 
     const views = mine.map((m) => {
-      const room = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)!;
+      const base = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)!;
+      // 個人チャットの園児のよみは、職員の応答にだけ入れる（server/api_chat.go の handleChatRooms と同じ）
+      const kana = isStaff && base.room_type === '4' && base.child_id
+        ? db.children.find((c) => c.child_id === base.child_id)?.child_name_kana : undefined;
+      const room = kana ? { ...base, child_name_kana: kana } : base;
       // 参加していない部屋は、既読にできないので未読を数えない
       const unread = !m.joined ? 0 : db.chatMessages.filter((msg) =>
         msg.chat_room_id === room.chat_room_id
@@ -3393,13 +3397,36 @@ const devApi2 = {
   /** 共有範囲設定。項目ごとの保護者への共有可否（要件定義書「発達チェック」(4-5)） */
   async shareSettings(user: SessionUser) {
     if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
-    return ok(db.developmentItems
-      .sort((a, b) => a.development_category_id - b.development_category_id || a.display_order - b.display_order)
-      .map((item) => ({
-        item,
-        categoryName: db.developmentCategories.find((c) => c.development_category_id === item.development_category_id)?.category_name ?? '―',
-        isShareable: db.shareSettings.find((s) => s.development_item_id === item.development_item_id)?.is_shareable ?? true,
-      })));
+    // items が発達チェックの項目、share_physical が身体測定の行（設定 growth.share_physical。server/api_dev.go の handleShareSettings）
+    return ok({
+      items: db.developmentItems
+        .sort((a, b) => a.development_category_id - b.development_category_id || a.display_order - b.display_order)
+        .map((item) => ({
+          item,
+          categoryName: db.developmentCategories.find((c) => c.development_category_id === item.development_category_id)?.category_name ?? '―',
+          isShareable: db.shareSettings.find((s) => s.development_item_id === item.development_item_id)?.is_shareable ?? true,
+        })),
+      share_physical: settingText('growth.share_physical', '1') === '1',
+    });
+  },
+
+  /**
+   * 身体測定の行を切り替える。設定 growth.share_physical を書き換え、操作ログは 9・2（target_table = m_setting）。
+   * 保護者へは知らせない（server/api_dev.go の setSharePhysical。詳細設計書「身体測定・共有範囲の経路」(4-12 (4))）
+   */
+  async setSharePhysical(user: SessionUser, shared: boolean): Promise<void> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    const key = 'growth.share_physical';
+    const after = shared ? '1' : '0';
+    const before = settingText(key, '1');
+    const row = db.settings.find((s) => s.setting_key === key);
+    if (row) {
+      Object.assign(row, { setting_value: after, updated_staff_id: user.staff_id ?? '', updated_at: now() });
+    } else {
+      db.settings.push({ setting_key: key, setting_value: after, description: '', updated_staff_id: user.staff_id ?? '', updated_at: now() });
+    }
+    if (before !== after) log(user.account_id, '9', '2', 'm_setting', null, null, fieldsJSON([[key, before]]), fieldsJSON([[key, after]]));
+    return ok(undefined);
   },
 
   async setShareable(user: SessionUser, itemId: number, shareable: boolean): Promise<void> {

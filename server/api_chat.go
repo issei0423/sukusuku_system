@@ -24,6 +24,10 @@ type ChatRoom struct {
 	// 画面が園児から個人チャットを開くために返す（図/画面詳細図「異常時記録画面」(5-2) 項目16「この園児の個人チャット」）。
 	// 個人チャットでない部屋は持たない。モック（web/src/api/mockDb.ts の chatRooms）も同じ形で返す
 	ChildID *string `json:"child_id,omitempty"`
+	// 個人チャットの園児のよみ（m_child.child_name_kana）。職員の一覧の絞り込みを、よみでも当てるために返す
+	// （図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目24「クラスと園児名（よみでも）で、チャンネル一覧の個人チャットを絞り込む」）。
+	// 職員の応答にだけ入れる。モック（web/src/api/mock.ts の chatApi.rooms）も同じ形で返す
+	ChildNameKana *string `json:"child_name_kana,omitempty"`
 }
 
 // ChatRoomView は画面が扱うチャンネル。未読件数と投稿可否を添える
@@ -53,8 +57,9 @@ func (a *app) handleChatRooms(w http.ResponseWriter, r *http.Request) {
 	// 外れたチャンネルと同じ閲覧のみの扱いにする）。個人チャットは園児単位で判定するため、参加の行があるものだけ
 	// （要件定義書「過去ログの参照範囲」(4-4 (c))「管理者｜すべてのグループ（全年度）」。GitHub Issue #312）
 	q := `SELECT r.chat_room_id, r.room_type, r.class_id, r.room_name, r.is_archived, r.thread_status, IFNULL(r.child_id, ''),
-	             m.chat_room_id IS NULL OR m.left_at IS NOT NULL
+	             m.chat_room_id IS NULL OR m.left_at IS NOT NULL, IFNULL(c.child_name_kana, '')
 	        FROM m_chat_room r
+	        LEFT JOIN m_child c ON c.child_id = r.child_id
 	        LEFT JOIN t_chat_member m ON m.chat_room_id = r.chat_room_id AND m.account_id = ?
 	       WHERE (m.chat_room_id IS NOT NULL OR (? AND r.room_type IN ` + adminReadOnlyRoomTypes + `))`
 	if !u.isStaff() {
@@ -78,9 +83,10 @@ func (a *app) handleChatRooms(w http.ResponseWriter, r *http.Request) {
 			thread  sql.NullString
 			childID string
 			left    bool
+			kana    string
 		)
 		if rows.Scan(&room.ChatRoomID, &room.RoomType, &classID, &room.RoomName,
-			&room.IsArchived, &thread, &childID, &left) != nil {
+			&room.IsArchived, &thread, &childID, &left, &kana) != nil {
 			continue
 		}
 		room.ClassID = nullInt(classID)
@@ -91,6 +97,9 @@ func (a *app) handleChatRooms(w http.ResponseWriter, r *http.Request) {
 		room.ThreadStatus = nullStr(thread)
 		if room.RoomType == "4" && childID != "" {
 			room.ChildID = s(childID)
+			if u.isStaff() && kana != "" {
+				room.ChildNameKana = s(kana)
+			}
 		}
 
 		canPost := true

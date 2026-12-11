@@ -528,6 +528,20 @@ func (a *app) handleSetSchedule(w http.ResponseWriter, r *http.Request) {
 //
 // 保護者への共有範囲は項目単位の粒度でフラグ管理する（要件定義書「発達チェック」(4-5)）。
 // 共有しない設定にした項目は保護者へ渡す記録から落ちる。記録そのものは園内に残る。
+// 一覧の先頭には身体測定の行を置く。身体測定は発達チェックの項目ではないため、値は項目の表（m_share_setting）でなく
+// 設定 growth.share_physical に持つ（図/画面詳細図「共有範囲設定画面（管理者）」(6-5) 項目8、詳細設計書「身体測定・共有範囲の経路」(4-12 (4))）。
+
+// shareSettingsView は共有範囲設定の応答。items が発達チェックの項目、share_physical が身体測定の行
+type shareSettingsView struct {
+	Items         []shareSettingRow `json:"items"`
+	SharePhysical bool              `json:"share_physical"`
+}
+
+type shareSettingRow struct {
+	Item         DevelopmentItem `json:"item"`
+	CategoryName string          `json:"categoryName"`
+	IsShareable  bool            `json:"isShareable"`
+}
 
 func (a *app) handleShareSettings(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireAdmin(w, r); !ok {
@@ -546,19 +560,16 @@ func (a *app) handleShareSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	type row struct {
-		Item         DevelopmentItem `json:"item"`
-		CategoryName string          `json:"categoryName"`
-		IsShareable  bool            `json:"isShareable"`
-	}
-	out := []row{}
+	out := shareSettingsView{Items: []shareSettingRow{}}
 	for rows.Next() {
-		var x row
+		var x shareSettingRow
 		if rows.Scan(&x.Item.DevelopmentItemID, &x.Item.DevelopmentCategoryID, &x.Item.ItemName,
 			&x.Item.Domain, &x.Item.DisplayOrder, &x.CategoryName, &x.IsShareable) == nil {
-			out = append(out, x)
+			out.Items = append(out.Items, x)
 		}
 	}
+	rows.Close() // 設定を読む前にカーソルを閉じる（接続を1本に絞っているため。db.go）
+	out.SharePhysical = a.sharePhysical()
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -570,8 +581,14 @@ func (a *app) handleSetShareable(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DevelopmentItemID int64 `json:"development_item_id"`
 		IsShareable       bool  `json:"is_shareable"`
+		// 身体測定の行。入っていれば、項目ではなく設定 growth.share_physical を書き換える
+		SharePhysical *bool `json:"share_physical"`
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.SharePhysical != nil {
+		a.setSharePhysical(w, u, *req.SharePhysical)
 		return
 	}
 	if _, err := a.db.Exec(`INSERT INTO m_share_setting
@@ -589,5 +606,35 @@ func (a *app) handleSetShareable(w http.ResponseWriter, r *http.Request) {
 		after = "共有する"
 	}
 	a.log(u.AccountID, fnDev, opUpdate, "m_share_setting", i64(req.DevelopmentItemID), nil, nil, s(after))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// setSharePhysical は、身体測定の行（設定 growth.share_physical）を書き換える。
+// 操作ログは 9・2（target_table = m_setting。設定の画面と同じ形）。保護者へは知らせない
+// （新しい記録が届いたわけではないため。詳細設計書「身体測定・共有範囲の経路」(4-12 (4))、基本設計書「共有範囲の設定」(4-9)）。
+// 保護者が次に開いたときの設定で判定するため、記録の側は書き換えない
+func (a *app) setSharePhysical(w http.ResponseWriter, u *SessionUser, shared bool) {
+	const key = "growth.share_physical"
+	after := "0"
+	if shared {
+		after = "1"
+	}
+	before := a.settingText(key, "1")
+	res, err := a.db.Exec(`UPDATE m_setting SET setting_value = ?, updated_staff_id = ?, updated_at = ? WHERE setting_key = ?`,
+		after, u.staff(), now(), key)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			_, err = a.db.Exec(`INSERT INTO m_setting (setting_key, setting_value, description, updated_staff_id, updated_at)
+				VALUES (?, ?, NULL, ?, ?)`, key, after, u.staff(), now())
+		}
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "共有範囲の設定に失敗しました")
+		return
+	}
+	if before != after {
+		a.log(u.AccountID, fnSetting, opUpdate, "m_setting", nil, nil,
+			s(fieldsJSON([]field{{key, before}})), s(fieldsJSON([]field{{key, after}})))
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

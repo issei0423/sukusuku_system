@@ -356,6 +356,11 @@ export interface ChatRoom {
    * （図/画面詳細図「異常時記録画面」(5-2) 項目16「この園児の個人チャット」。server/api_chat.go の ChatRoom.ChildID）
    */
   child_id?: string | null;
+  /**
+   * 個人チャットのみ・職員の応答のみ。その園児のよみ（m_child.child_name_kana）。一覧の絞り込みをよみでも当てるために使う
+   * （図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目24。server/api_chat.go の ChatRoom.ChildNameKana）
+   */
+  child_name_kana?: string | null;
 }
 
 /** 参加者（t_chat_member）。left_at で過去の所属期間を保持する（5-5） */
