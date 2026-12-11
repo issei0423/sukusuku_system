@@ -601,21 +601,32 @@ test.describe('閲覧のみの場', () => {
       await H.openChannel(g, 'さくら組');
       await expect(H.msgText(g, body)).toBeVisible();
     }
+    // 4種で確かめる。典拠：要決定事項「保護者のリアクションは「読みました」の1種類か、絵文字4種を「読みました」として扱うか」（要決定事項 277）を、推しの「4種のまま」で決めた。
+    //   図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目13「リアクション」：操作の一覧に4種を置く。閲覧のみの場でも付けられ、「読みました」として扱う。ほかの家庭の誰が反応したかは出さない（数だけ）。
+    //   4種の絵文字と名前は設計が決めていない（web/仮置き値.md）ので、名前では探さない。操作の一覧の中のリアクションのボタン（「編集」「取消」「閉じる」を除く）を数える
     await H.openOps(g1, body);
-    const read = H.opButton(g1, '読みました');
-    await expect(read, '保護者のリアクションは「読みました」').toBeVisible();
-    for (const other of ['了解', 'ありがとう', 'うれしい']) await expect.soft(H.opButton(g1, other), `保護者に「${other}」は出ない（1種類）`).toHaveCount(0);
+    const group = g1.getByRole('main').getByRole('group', { name: 'メッセージの操作' });
+    const picks = group.getByRole('button').filter({ hasNotText: /^(編集|取消|閉じる)$/ });
+    await expect.soft(picks, '保護者の操作の一覧にリアクションが4種').toHaveCount(4);
+    const read = picks.first();
+    await expect(read, '保護者のリアクション（4種のうちの1つ）').toBeVisible();
+    const kind = (await read.getAttribute('aria-label')) ?? '';
+    expect(kind, '付けるリアクションの名前が取れる').not.toBe('');
     await read.click();
 
-    await expect.poll(async () => fullText(bubbleWith(page, body, '読みました')), { ...LIVE, message: '職員の画面に再読み込みなしで出る' }).toContain('読みました');
-    expect.soft(await fullText(bubbleWith(page, body, '読みました')), '職員の画面では、どの家庭が反応したかが分かる').toMatch(/西田/);
-    await expect.poll(async () => fullText(bubbleWith(g2, body, '読みました')), { ...LIVE, message: 'ほかの家庭の画面に数が出る' }).toMatch(/1/);
-    expect.soft(await fullText(bubbleWith(g2, body, '読みました')), 'ほかの家庭の画面には、誰が反応したかを出さない').not.toMatch(/西田/);
+    // リアクションの表示は、絵文字と件数のボタン（名前は「（リアクションの名前）1件」）。本文の文字には出ないので、ボタンを持つ吹き出しで見る
+    const withReaction = (pg: Page) => pg.getByRole('main').getByText(body, { exact: true }).last()
+      .locator(`xpath=ancestor::*[.//button[starts-with(@aria-label, "${kind} ")]][1]`);
+    await expect.poll(async () => withReaction(page).count(), { ...LIVE, message: '職員の画面に再読み込みなしで出る' }).toBe(1);
+    expect.soft(await fullText(withReaction(page)), '職員の画面では、どの家庭が反応したかが分かる').toMatch(/西田/);
+    await expect.poll(async () => withReaction(g2).count(), { ...LIVE, message: 'ほかの家庭の画面に出る' }).toBe(1);
+    expect.soft(await fullText(withReaction(g2)), 'ほかの家庭の画面には、数が出る').toMatch(/1/);
+    expect.soft(await fullText(withReaction(g2)), 'ほかの家庭の画面には、誰が反応したかを出さない').not.toMatch(/西田/);
     await evidence(page, '03-013');
 
     await H.openOps(g1, body);
-    await H.opButton(g1, '読みました').click();
-    await expect.poll(async () => fullText(bubbleWith(g1, body, '読みました')), { ...SOFT, message: 'もう一度押すと外れる' }).toBe('');
+    await group.getByRole('button', { name: kind, exact: true }).click();
+    await expect.poll(async () => withReaction(g1).count(), { ...SOFT, message: 'もう一度押すと外れる' }).toBe(0);
   });
 
   /*
@@ -920,7 +931,9 @@ test.describe('編集', () => {
 
     await login(page, 'staffSakura');
     await staffOpenTaro(page);
-    await expect.soft(H.bubbleWithButton(page, body, '操作'), 'メッセージに「操作」ボタン').toHaveCount(1, SOFT);
+    // 「操作」ボタンは求めない。典拠：決定事項「チャットの操作の一覧を開く入口」（決定事項 306）：「操作」ボタンを外し、PC は右クリック、スマートフォン・タブレットは長押し、キーボードは吹き出しを選んで Enter などで開く。
+    //   理由の行（決定事項 323）にあるとおり、設計書の本文（図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目15）は改訂していない。操作の一覧は右クリックで開く（H.openOps）
+    testInfo.annotations.push({ type: 'note', description: '「操作」ボタンは確かめていない：決定事項「チャットの操作の一覧を開く入口」（決定事項 306・323）で外した。操作の一覧は右クリックで開いた' });
     const path = new URL(page.url()).pathname;
     await H.openOps(page, body);
     await H.opButton(page, '編集').click();
@@ -1517,8 +1530,9 @@ test.describe('配布物', () => {
     await expect.soft(g.getByRole('main').getByRole('heading', { name: H.monthLabel(month) }), '配布物一覧画面（保護者）の月の見出し').toBeVisible(SOFT);
     const item = g.getByRole('main').getByRole('button', { name: new RegExp(H.esc(title)) }).or(g.getByRole('main').getByRole('link', { name: new RegExp(H.esc(title)) })).first();
     await expect(item, '配布物が出る').toBeVisible();
-    const opened = await H.openedHandout(g, () => item.click());
-    expect.soft(opened.ok, `行を押すと配布物が出る（${opened.url ?? 'なし'}）`).toBe(true);
+    // 行を押して配布物の中身（PDF）が出ることは確かめない。典拠：要決定事項「「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を推しの「載せる」で決めた。
+    //   配布物のファイルの実体は保存も表示もしない（web/仮置き値.md「実装していないもの」の「配布物・添付のファイルの実体」）ので、実装対象の外
+    testInfo.annotations.push({ type: 'note', description: '行を押して配布物の中身が出ることは確かめていない：実装対象の外（要決定事項「「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を推しの「載せる」で決めた。配布物のファイルの実体は保存も表示もしない）' });
 
     await H.staffChat(page);
     await H.openChannel(page, '園全体');
@@ -1528,34 +1542,11 @@ test.describe('配布物', () => {
   });
 
   /* 典拠：要件定義書「配布物の掲載と閲覧」(4-4)、同「配布物の閲覧」(4-4 機能一覧)、基本設計書「配布物の掲載と閲覧」(4-7) 処理2・5、図/画面詳細図「配布物管理画面」(4-5) 項目4・12、同 (4-6) 項目4 */
-  test('03-039 配布物の掲載（自クラス向け）', async ({ page, browser }, testInfo) => {
-    const g = await H.openAs(browser, testInfo, 'guardian');
-    await H.guardianChat(g);
-    await H.openChannel(g, 'さくら組');
-    await login(page, 'admin');
-    await H.staffHandouts(page);
-    const title = '受入テスト 03-039';
-    const picture = await H.makePicture(page, 'png');
-    const d = await H.fillHandout(page, { type: 'クラスだより', title, target: 'さくら組', file: { name: 'ukeire03-039.png', mimeType: 'image/png', buffer: picture } });
-    await expect.soft(d, '届く範囲の案内がさくら組向け').toContainText('さくら組', SOFT);
-    await d.getByRole('button', { name: '掲載する', exact: true }).click();
-    await expect(d).toBeHidden();
-    await expect.soft(g.getByRole('main').getByText(new RegExp(H.esc(title))).first(), 'さくら組のクラスグループに再読み込みなしで知らせ').toBeVisible(LIVE);
-    await evidence(g, '03-039');
-    await H.staffChat(page);
-    await H.openChannel(page, '園全体');
-    await expect.soft(page.getByRole('main').getByText(new RegExp(H.esc(title))), '園チャットには流れない').toHaveCount(0);
-
-    await H.guardianHandouts(g);
-    await expect.soft(g.getByRole('main').getByText(new RegExp(H.esc(title))).first(), '保護者の配布物一覧に出る').toBeVisible(SOFT);
-    const s = await H.openAs(browser, testInfo, 'staffSakura');
-    await H.staffHandouts(s);
-    const row = s.getByRole('main').getByRole('row').filter({ hasText: title });
-    await expect.soft(row, '一般の一覧に出る').toBeVisible(SOFT);
-    if ((await row.count()) > 0) {
-      const opened = await H.openedHandout(s, () => row.getByRole('button', { name: '開く' }).click());
-      expect.soft(opened.ok, `一般も開ける（${opened.url ?? 'なし'}）`).toBe(true);
-    }
+  test('03-039 配布物の掲載（自クラス向け）', async () => {
+    // 未実施の典拠：要決定事項「図/画面詳細図「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を、推しの「載せる」で決めた。
+    //   配布物のファイルの実体は保存も表示もしない（web/仮置き値.md「実装していないもの」の「配布物・添付のファイルの実体」）。
+    //   このケースの確かめは、一般が「開く」を押して配布物の中身が出ること（④）まで続くので、実装対象の外として未実施にする
+    test.skip(true, '実装対象の外：配布物のファイルの実体は保存も表示もしない（web/仮置き値.md「実装していないもの」）。要決定事項「「モックアップでは実装しないもの」(12-1) に載せるか」（要決定事項 278）を推しの「載せる」で決めた');
   });
 
   /* 典拠：要件定義書「配布物の閲覧」(4-4 機能一覧)、基本設計書「配布物の掲載と閲覧」(4-7) 処理5、同「添付ファイルの実体の保存先」(5-6)、図/画面詳細図 (4-5) 項目4、同 (4-6) 項目4、図/インタフェース一覧「チャットツール」(1)（handouts） */

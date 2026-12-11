@@ -725,13 +725,24 @@ test.describe('園児情報入力画面の入力チェック（サーバA）', (
     await fillChildBasics(page, { name: long, className: 'さくら組' });
     const f = childForm(page);
     const typed = await f.name.inputValue();
+    // 典拠：テスト仕様書「決まっていない点」(U-10)：上限を超える文字を「打てなくする」作りも、「打てて誤りを示す」作りも認める。
+    //   打てなくする作り（打てた長さが 50 以内）では「確認へ進めない」は求めず、50 文字で止まることを確かめる。
+    //   打てた作り（51 文字）なら、確認へ進めず「氏名は50文字以内で入力してください。」の形の文が出ることを求める
+    expect.soft(typed.length, '打てた長さは 50 文字までで止まる（打てて誤りを示す作りなら 51 文字）').toBeLessThanOrEqual(51);
+    if (typed.length <= 50) {
+      expect.soft(typed.length, '51文字目を打てずに、50 文字で止まる').toBe(50);
+      // 入力欄に「残り n 文字」（基本設計書「入力項目の制約値」(4-12) の末尾「文字数は入力欄に残り文字数を示す」）。50 文字で埋まれば「残り 0 文字」
+      await expect.soft(mainOf(page).getByText(/残り\s*0\s*文字/).first(), '入力欄に「残り 0 文字」').toBeVisible();
+      await evidence(page, '07-I001');
+      return;
+    }
     await f.toConfirm.click();
     // 園児IDの重複を問い合わせてから、確認画面か誤りの文のどちらかが出る。出るまで待ってから見る
     await expect(mainOf(page).getByRole('alert').or(mainOf(page).getByRole('button', { name: '登録する' })).first()).toBeVisible();
     const onConfirm = (await mainOf(page).getByRole('button', { name: '登録する' }).count()) > 0;
     const msg = (await mainOf(page).getByRole('alert').allInnerTexts()).join(' ');
     expect.soft(onConfirm, '確認へ進めない').toBe(false);
-    expect.soft(typed.length <= 50 || /氏名は\s*50\s*文字以内で入力してください。/.test(msg), `51文字目を打てないか、文字数の文（打てた長さ ${typed.length}、文「${msg}」）`).toBe(true);
+    expect.soft(/氏名は\s*50\s*文字以内で入力してください。/.test(msg), `文字数の文（打てた長さ ${typed.length}、文「${msg}」）`).toBe(true);
     await expect.soft(mainOf(page).getByText(/残り/).first(), '入力欄に残りの文字数').toBeVisible();
     await evidence(page, '07-I001');
   });
@@ -826,8 +837,15 @@ test.describe('園児情報入力画面の入力チェック（サーバA）', (
     await f.addAllergy.click();
     await f.target.last().fill('受入07 えび');
     await f.toConfirm.click();
+    // 典拠：テスト仕様書「決まっていない点」(U-09)：メッセージ一覧の園児マスターには「必須項目の欠落」しか無く、アレルギーの行にこれを当てるかを書き分けていない。
+    //   「違う文でも、止まって入力が消えなければ」OK とし、出た文が「入力が必要な項目が未入力です。」と違えば備考に書く。
+    //   確かめるのは、止まる（確認へ進めない）こと・誤りを示す文が出ること・入れた対象が消えないこと
     await expect.soft(mainOf(page).getByRole('button', { name: '登録する' }), '確認へ進めない').toHaveCount(0);
-    expect.soft((await mainOf(page).getByRole('alert').allInnerTexts()).join(' '), '誤りを示す（文言）').toContain(MSG.required);
+    const msg = (await mainOf(page).getByRole('alert').allInnerTexts()).join(' ').trim();
+    expect.soft(msg, '誤りを示す文が出る').not.toBe('');
+    if (msg && !msg.includes(MSG.required)) {
+      test.info().annotations.push({ type: 'note', description: `U-09：誤りの文が「${MSG.required}」と違う。出た文「${msg}」。止まって入力が消えないので OK` });
+    }
     await expect.soft(f.target.last(), '入れた対象は消えない').toHaveValue('受入07 えび');
     await evidence(page, '07-I008');
   });
