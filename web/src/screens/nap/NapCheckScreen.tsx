@@ -304,8 +304,13 @@ export default function NapCheckScreen() {
 
       {!sessionLoading && !s && (<>
         <section className="card nap-start">
-          {/* 【仮置き】終えた実施があるときの文（「きょうの午睡チェックは HH:MM に終了しました。」）は設計に【仮置き】で入った（docs の詳細設計書 第1.11版 (2-4 (2))。web/仮置き値.md） */}
-          {autoClosed
+          {/*
+            【仮置き】終えた実施があるときの文（「きょうの午睡チェックは HH:MM に終了しました。」）は設計に【仮置き】で入った（docs の詳細設計書 第1.11版 (2-4 (2))。web/仮置き値.md）。
+            自動で終わったときは、読み込み直したあとも自動で終わったことを出す（図/画面詳細図「午睡チェック画面」(5-1) 項目21。2026-12-11 に決めた。
+            次に開いた職員が、自動で終わったことと「おきた」が入っていないことを知るため）。自動かどうかは、終えた実施の記録（is_auto_closed）で決める。
+            開いている間に見つけた印（autoClosed）は、終えた実施を読めていないときだけに使う。文言は設計に無いため、開いている間の文と同じにした
+          */}
+          {(endedSession ? endedSession.is_auto_closed : autoClosed)
             ? <Alert>午睡の時間帯を過ぎたため、午睡チェックを自動で終了しました。続けるときは、もう一度開始してください。</Alert>
             : <Empty text={endedSession?.ended_at
               ? `きょうの午睡チェックは ${formatHM(endedSession.ended_at)} に終了しました。`

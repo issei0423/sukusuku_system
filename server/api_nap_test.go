@@ -361,9 +361,41 @@ func TestLastEndedNapSession(t *testing.T) {
 		t.Fatalf("終えたあとの実施中 = %+v, want null", got)
 	}
 
+	// 人が終えた実施は、自動で終えた印（is_auto_closed）が立たない
+	if got := ended(teacher, today()); got == nil || got.IsAutoClosed {
+		t.Fatalf("人が終えた実施の is_auto_closed = %+v, want false", got)
+	}
+
 	// 終えた実施の無い日は null。ほかのクラスの担任は読めない
 	if got := ended(teacher, addDays(today(), 1)); got != nil {
 		t.Fatalf("終えた実施の無い日 = %+v, want null", got)
 	}
 	expectStatus(t, request(t, h, otherTeacher, "GET", "/api/nap/session?class_id=1&ended=1", ""), http.StatusForbidden)
+}
+
+/*
+時間帯の終わりで自動で終えた実施は、画面を読み込み直したあとも、自動で終えたと分かる形で返す
+（図/画面詳細図「午睡チェック画面」(5-1) 項目21。2026-12-11 に決めた。次に開いた職員が、自動で終わったことと「おきた」が入っていないことを知るため）。
+終了の操作をした職員はいないので ended_staff_id は空、is_auto_closed は true、終了時刻は時間帯の終わり。
+人が終えた実施は is_auto_closed が false のまま（TestLastEndedNapSession）。モックの同じ観点は web/tests/napCheckRows.test.tsx
+*/
+func TestLastEndedNapSessionTellsAutoClosed(t *testing.T) {
+	a, h := newTestApp(t)
+	teacher := loginAs(a, accTeacher, "staff")
+	// 終了の操作を忘れたまま、午睡の時間帯（13:00-15:00）が終わった過去の日の実施
+	day := addDays(today(), -3)
+	mustExec(t, a, `INSERT INTO t_nap_session (class_id, session_date, started_staff_id, started_at, is_auto_closed)
+		VALUES (?, ?, 'S003', ?, 0)`, classSakura, day, day+"T13:05:00")
+
+	var got *NapSession
+	decode(t, call(t, h, teacher, "GET", "/api/nap/session?class_id=1&ended=1&date="+day, ""), &got)
+	if got == nil || got.EndedAt == nil || *got.EndedAt != day+"T15:00:00" {
+		t.Fatalf("自動で終えた実施 = %+v, want 15:00 に終了", got)
+	}
+	if !got.IsAutoClosed {
+		t.Fatalf("is_auto_closed = false, want true: %+v", got)
+	}
+	if got.EndedStaffID != nil {
+		t.Fatalf("自動で終えた実施に終えた職員 %q が付いている", *got.EndedStaffID)
+	}
 }

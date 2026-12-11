@@ -130,6 +130,16 @@ describe('午睡チェック画面：実施の前と実施の後の行（詳細�
     expect(Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.includes('午睡チェックを開始する'))).toBe(true);
   });
 
+  it('人が終えた実施には「自動で終了」を出さない（「HH:MM に終了しました」だけ）', async () => {
+    const sessionId = await freshSession();
+    await api.endSession(teacher, sessionId);
+    expect((await api.lastEndedSession(1, today(), teacher))?.is_auto_closed).toBe(false);
+
+    renderNap();
+    await waitFor(() => expect(document.querySelector('main')!.textContent).toContain('きょうの午睡チェックは 13:30 に終了しました。'), { timeout: 3000 });
+    expect(document.querySelector('main')!.textContent).not.toContain('自動で終了しました');
+  });
+
   it('実施の前（その日に実施が無い）も行を出し、各行に「午睡チェックを開始すると押せます」を出す', async () => {
     // その日に実施の無い日にする（デモの実施は前の日になる）
     vi.setSystemTime(new Date(`${addDays(today(), 1)}T13:30:00+09:00`));
