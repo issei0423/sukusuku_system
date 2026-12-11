@@ -563,7 +563,7 @@ describe('発達チェック・身体測定（5画面）', () => {
   it('発達チェック入力画面：免責を常時表示する', async () => {
     open('/staff/growth/dev/C001', teacher);
     await settled();
-    expect(screen.getByText('本機能は発達の判定・診断を行うものではありません。')).toBeTruthy();
+    expect(screen.getByText('本表示は記録の比較であり、発達の判定・診断を行うものではありません。')).toBeTruthy();
     expect(screen.getByText('確定する')).toBeTruthy();
   });
 

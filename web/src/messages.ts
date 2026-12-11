@@ -325,6 +325,7 @@ export const TEXT = {
   guardianMessageGuide: '確定すると、共有する項目のうち『確認できた』ものと、保護者へのひとことが、保護者の成長の記録に届きます。所見・『一部』『未確認』は届きません',
   devDraftSaved: '下書きを保存しました。保護者には届いていません。',
   devConfirmedShared: '確定しました。保護者が見られる状態です。',
+  devConfirmedUnregistered: '確定しました。保護者が登録すると読めます。',
   devConfirmed: '確定しました。',
   keepInGrowth: '成長の記録に残す',
   keptInGrowth: '成長の記録に残しました。',
