@@ -181,7 +181,10 @@ func TestDemoLoginSuspendedAccountIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := demoLoginCall(t, h, nil, demoBody(testDemoKey, "guardian"))
-	expectStatus(t, rec, http.StatusForbidden)
+	// 文は基本設計書「メッセージ一覧」(4-12)「停止中のアカウント」（server/api_auth.go の msgAccountSuspended と同じ）
+	if e := errorOf(t, rec, http.StatusForbidden); e.Message != "このアカウントは使えません。園へご連絡ください。" {
+		t.Errorf("message = %q", e.Message)
+	}
 	if len(rec.Result().Cookies()) != 0 {
 		t.Fatal("停止中のアカウントにセッションを作ってはいけない")
 	}

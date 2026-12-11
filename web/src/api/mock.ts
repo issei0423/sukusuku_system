@@ -1056,16 +1056,17 @@ export const childApi = {
   /** 登録・編集は管理者のみ（画面詳細図 7-1） */
   async saveChild(user: SessionUser, input: ChildInput, mode: 'create' | 'edit'): Promise<Child> {
     if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
-    if (!input.child_id.trim()) return fail('園児IDを入力してください');
-    if (!input.child_name.trim()) return fail('氏名を入力してください');
-    // 【仮置き】よみを必須とする。一覧の並びと検索がよみに頼っているため（GitHub Issue #119）
-    if (!input.child_name_kana.trim()) return fail('よみを入力してください');
+    // 必須項目の欠落は、どの項目でも同じ文（基本設計書「メッセージ一覧」(4-12)「必須項目の欠落」。server/api_child_write.go と同じ）。
+    // 【仮置き】よみを必須とする。一覧の並びと検索がよみに頼っているため（GitHub Issue #119）。生年月日の空もここで断る
+    if (!input.child_id.trim() || !input.child_name.trim() || !input.child_name_kana.trim() || !input.birth_date?.trim()) {
+      return fail(MSG.inputRequired);
+    }
     if (tooLong(input.child_name, 50) || tooLong(input.child_name_kana, 50)) {
       return fail('氏名とよみは、それぞれ50文字以内で入力してください');
     }
     if ([...(input.nickname ?? '')].length > 20) return fail('呼び名は20文字以内で入力してください。');
     if (!isKana(input.child_name_kana)) return fail('よみは、ひらがなで入力してください');
-    if (!input.birth_date || input.birth_date > today()) return fail('生年月日に未来日は指定できません');
+    if (input.birth_date > today()) return fail(MSG.birthFuture);
     // アレルギーは対象だけでは配膳の場で使えない。症状と対応まで揃えて登録する（GitHub Issue #119）
     const incomplete = input.allergies.find((a) => a.target_food.trim() && (!a.symptom.trim() || !a.response.trim()));
     if (incomplete) return fail(`アレルギー「${incomplete.target_food.trim()}」の症状と対応を入力してください`);
@@ -1829,7 +1830,7 @@ export const chatApi = {
     if (guardianInGrace(user, view.room)) return fail(MSG_CHAT_GRACE_READ_ONLY);
     if (!body.trim()) return fail('メッセージを入力してください');
     // 編集と同じ上限（基本設計書「入力項目の制約値」(4-9)）。符号位置で数える（詳細設計書「検査の共通の規則」(4-1 (5))）
-    if (tooLong(body, 1000)) return fail('本文は1,000文字以内で入力してください');
+    if (tooLong(body, 1000)) return fail('本文は1,000文字以内で入力してください。');
     if (!view.canPost) return fail('このチャンネルへは投稿できません');
     // 保護者が参加するチャンネルへ職員が送るときは、他児の名前の注意を通す（server/api_chat.go の writeChatOtherNames。GitHub Issue #299）
     const names = chatOtherNames(user, view.room, body, acknowledgedNames);
@@ -1873,7 +1874,7 @@ export const chatApi = {
   async edit(user: SessionUser, messageId: number, body: string, acknowledgedNames?: string[]): Promise<void> {
     // 空の本文は受け付けない。上限は新規送信と同じ（基本設計書「入力項目の制約値」(4-9)）。符号位置で数える（4-1 (5)）
     if (!body.trim()) return fail('本文を入力してください');
-    if (tooLong(body, 1000)) return fail('本文は1,000文字以内で入力してください');
+    if (tooLong(body, 1000)) return fail('本文は1,000文字以内で入力してください。');
     const m = db.chatMessages.find((x) => x.chat_message_id === messageId);
     if (!m) return fail('メッセージが見つかりません');
     /*
@@ -2225,8 +2226,8 @@ const chatApi2 = {
     input: { chat_message_id: number; occurred_at: string; was_read: boolean; response: string },
   ): Promise<void> {
     if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
-    if (!input.response.trim()) return fail('とった対応を入力してください');
-    if (tooLong(input.response, 1000)) return fail('とった対応は1,000文字以内で入力してください');
+    if (!input.response.trim()) return fail(MSG.misdeliveryResponseRequired);
+    if (tooLong(input.response, 1000)) return fail('とった対応は1,000文字以内で入力してください。');
     // 発生日時は必須（図/画面詳細図.md「誤送信対応記録画面（管理者）」(4-4) 項目3）。記録した時刻で埋めない
     // （GitHub Issue #178 の 1。server/api_chat.go の handleAddMisdeliveryRecord と同じ）
     if (!input.occurred_at) return fail('発生日時を入力してください');
@@ -3624,7 +3625,7 @@ export const adminApi = {
     if (inputError) return fail(inputError);
     if (input.class_id !== null && !currentClassExists(input.class_id)) return fail('担当クラスの指定が正しくありません');
     // ログインIDはロールをまたいで園内で一意（基本設計書 5-2）。大文字・小文字だけが違うものも同じとみなす
-    if (emailTaken(input.email)) return fail('そのログインIDはすでに使われています');
+    if (emailTaken(input.email)) return fail(MSG.emailTaken);
     if (db.staff.some((s) => s.staff_id === input.staff_id)) return fail('その職員IDはすでに使われています');
 
     const hours = settingNumber('auth.temp_password_hours', 48);
@@ -4222,7 +4223,7 @@ const adminApi3 = {
     if (emailError) return fail(emailError);
     // ログインIDはロールをまたいで園内で一意（基本設計書 5-2）。大文字・小文字だけの違いは同じ宛先として扱う
     // （GitHub Issue #170。判定は職員アカウントの発行と同じ emailTaken。GitHub Issue #167 の 1）
-    if (emailTaken(input.email)) return fail('このメールアドレスはすでに登録されています');
+    if (emailTaken(input.email)) return fail(MSG.emailTaken);
     // 8〜128文字（文字数で数える）。よく使われるパスワードは拒否する（server/password.go と同じ規則。GitHub Issue #159）
     const passwordError = validateNewPassword(input.password);
     if (passwordError) return fail(passwordError);
@@ -4374,6 +4375,12 @@ function csvSexCode(v: string): Child['sex'] | null {
   }
 }
 
+/** 「C」に数字が続く園児IDの番号。その形でなければ 0（server/api_bulk.go の childNumberOf） */
+function childNumberOf(childId: string): number {
+  const hit = /^C(\d{1,9})$/.exec(childId);
+  return hit ? Number(hit[1]) : 0;
+}
+
 const bulkApi = {
   /** 取込内容とエラー行の確認。取り込む前に全行を検証して返す（画面詳細図の様式に合わせる） */
   parseChildCsv(text: string): { header: string[]; rows: CsvRow[] } {
@@ -4388,8 +4395,18 @@ const bulkApi = {
     const seen = new Set<string>();
     // 同じ氏名・生年月日の行が、このファイルの何行目に先に出たか。重ねて登録していないかを知らせる（GitHub Issue #144 の 2）
     const seenPerson = new Map<string, number>();
+    // 園児IDが空欄の行に振る番号の起点。使われている番号（登録済みと、このファイルに書かれたもの）のうち最大のもの
+    // （基本設計書「取込項目と書式」(4-4)：園児IDは任意。空欄なら、使われている番号の次を振る。server/api_bulk.go と同じ）
+    let lastNumber = Math.max(0, ...db.children.map((c) => childNumberOf(c.child_id)),
+      ...body.map((line) => childNumberOf(line.split(',')[0].trim())));
     const rows: CsvRow[] = body.map((line, i) => {
       const values = line.split(',').map((v) => v.trim());
+      // 生年月日は 2024-05-20 でも 2024/05/20 でも受ける（基本設計書「取込項目と書式」(4-4)）。以降は ISO の形にそろえて扱う
+      if (values.length >= 4 && /^\d{4}\/\d{2}\/\d{2}$/.test(values[3])) values[3] = values[3].replace(/\//g, '-');
+      if (values.length >= 6 && !values[0]) {
+        lastNumber += 1;
+        values[0] = `C${String(lastNumber).padStart(3, '0')}`;
+      }
       // 誤りは1行の中でまとめて示す。1つ直すたびに次の誤りが出る作りにしない（GitHub Issue #121）
       const errors: string[] = [];
       // 取り込みは妨げないが、確かめてほしいこと。誤りと同じく1行の中でまとめて示す
@@ -4399,8 +4416,7 @@ const bulkApi = {
       if (values.length < 6) {
         errors.push('列が足りません（園児ID,氏名,氏名かな,生年月日,性別,クラス名,平熱）');
       } else {
-        if (!values[0]) errors.push('園児IDが空です');
-        else if (tooLong(values[0], CHILD_ID_MAX_LENGTH)) errors.push('園児IDは20文字以内で入力してください');
+        if (tooLong(values[0], CHILD_ID_MAX_LENGTH)) errors.push('園児IDは20文字以内で入力してください');
         else if (seen.has(values[0])) errors.push('同じ園児IDがこのファイル内で重複しています');
         else if (db.children.some((c) => c.child_id === values[0])) errors.push('その園児IDはすでに登録されています');
         if (!values[1]) errors.push('氏名が空です');
@@ -4409,9 +4425,11 @@ const bulkApi = {
         if (tooLong(values[1], 50) || tooLong(values[2], 50)) errors.push('氏名と氏名かなは、それぞれ50文字以内で入力してください');
         // 実在する日付に限る（2025-02-30 を通さない）。生年月日は月齢算出の唯一の根拠（基本設計書 5-3。GitHub Issue #160）
         if (!isRealDate(values[3])) errors.push('生年月日の形式が正しくありません。YYYY-MM-DD の形で、実在する日付を入力してください');
-        else if (values[3] > today()) errors.push('生年月日に未来日は指定できません');
-        if (!csvSexCode(values[4])) errors.push('性別は 男・女・未回答（または 1:男 2:女 9:未回答）で入力してください');
-        if (!db.classes.some((c) => c.fiscal_year === db.FISCAL_YEAR && c.class_name === values[5])) errors.push('クラス名が見つかりません');
+        else if (values[3] > today()) errors.push(MSG.birthFuture);
+        if (!csvSexCode(values[4])) {
+          errors.push(values[4] ? '性別は 男・女・未回答（または 1:男 2:女 9:未回答）で入力してください' : MSG.csvSexBlank);
+        }
+        if (!db.classes.some((c) => c.fiscal_year === db.FISCAL_YEAR && c.class_name === values[5])) errors.push(MSG.csvClassNotFound);
         if (values[6]) {
           // Number() は Infinity・0x24・1e2 も数にする。数字と小数点だけの書き方に限る（TEMPERATURE_FORMAT）
           const t = Number(values[6]);
@@ -4617,7 +4635,7 @@ const dashboardApi = {
   async guardianHome(user: SessionUser) {
     // 保護者ホームは保護者のためのもの。職員が呼ぶと、参照範囲の園児すべてが「自児」として並ぶ
     // （GitHub Issue #159 の 3。server/api_dashboard.go の handleGuardianHome と同じ）
-    if (user.role !== '3') return fail('保護者ホームは保護者のみが利用できます');
+    if (user.role !== '3') return fail(MSG.guardianOnly);
     // 「きょう」は連絡帳を読める自児ごとに1件（猶予中を含む。server/contact_scope.go の guardianContactChildren）。
     // 日誌はここでは返さない。保護者が読める日誌は、共有を選んで承認された有効な紐づけの自児の個人日誌だけで、
     // 「園からの日誌」の画面が guardianDiaries で読む（server/api_diary_share.go。#325）
@@ -4699,9 +4717,9 @@ const handoutApi = {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.target_month)) return fail('対象の月を選んでください');
     if (!input.file_name.trim()) return fail('ファイルを選んでください');
     const allowed = settingText('handout.allowed_types', 'application/pdf,image/jpeg,image/png').split(',');
-    if (!allowed.includes(input.file_type)) return fail('掲載できるのは PDF・JPEG・PNG のファイルです');
+    if (!allowed.includes(input.file_type)) return fail('掲載できるのは PDF・JPEG・PNG のファイルです。');
     const maxMB = settingNumber('attachment.max_size_mb', 10);
-    if (!(input.file_size > 0) || input.file_size > maxMB * 1024 * 1024) return fail(`ファイルは${maxMB}MB までです`);
+    if (!(input.file_size > 0) || input.file_size > maxMB * 1024 * 1024) return fail(`ファイルは${maxMB}MB までです。`);
     if (input.class_id !== null) {
       // 一般は自分の担任クラスにだけ掲載できる（存在の有無を推測させないよう、存在確認より先に判定する）
       if (!canUseClass(user, input.class_id)) return fail('掲載できるのは、園全体と自分のクラスだけです');
@@ -5569,8 +5587,10 @@ const contactApi = {
 
   /** 家庭から（PUT /api/contact/children/{childID}/home）。ページはモックの今日 */
   async saveHome(user: SessionUser, childId: string, input: ContactHomeInput): Promise<ContactHome> {
+    // 保護者だけの経路を職員が呼んだときは、保護者だけの経路の文で断る（server/api_contact_write.go の handleSaveHome と同じ）
+    if (user.role !== '3') return fail(MSG.guardianOnly);
     const access = contactAccess(user, childId);
-    if (user.role !== '3' || !access.read) return fail(MSG.contactForbidden);
+    if (!access.read) return fail(MSG.contactForbidden);
     if (!access.write) return fail(MSG.contactGraceReadOnly);
     const day = today();
     const old = db.contactHomes.find((h) => h.child_id === childId && h.contact_date === day);

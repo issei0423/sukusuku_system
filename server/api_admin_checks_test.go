@@ -257,7 +257,7 @@ func TestCreateStaffAccountValidatesInput(t *testing.T) {
 		name, body, want string
 	}{
 		{"ログインIDがメールアドレスの形でない", body("S020", "形式 確認", "abc2", "2", "null"), "形式"},
-		{"大文字・小文字だけが違うログインID", body("S021", "重複 確認", "NISHIDA@hoiku.example.jp", "2", "null"), "すでに使われています"},
+		{"大文字・小文字だけが違うログインID", body("S021", "重複 確認", "NISHIDA@hoiku.example.jp", "2", "null"), "このメールアドレスは既に登録されています。"},
 		{"すべて空", body("", "", "", "2", "null"), "入力してください"},
 		{"氏名が 51 文字", body("S022", strings.Repeat("あ", 51), "long-name@hoiku.example.jp", "2", "null"), "50文字以内"},
 		{"職員IDが 21 文字", body(strings.Repeat("S", 21), "長い 職員ID", "long-id@hoiku.example.jp", "2", "null"), "20文字以内"},

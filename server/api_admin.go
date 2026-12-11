@@ -328,7 +328,7 @@ func (a *app) handleCreateStaffAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// ログインIDはロールをまたいで園内で一意（基本設計書 5-2）
 	if a.emailTaken(req.Email) {
-		writeErr(w, http.StatusBadRequest, "そのログインIDはすでに使われています")
+		writeErr(w, http.StatusBadRequest, msgEmailTaken)
 		return
 	}
 	var dup int

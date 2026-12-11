@@ -116,7 +116,7 @@ func (a *app) handleDemoLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status == accountSuspended {
-		writeForbidden(w, "このアカウントは停止されています")
+		writeForbidden(w, msgAccountSuspended)
 		return
 	}
 

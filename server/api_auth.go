@@ -545,7 +545,7 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 	 * 判定は職員アカウントの発行と同じ api_admin.go の emailTaken を使う（GitHub Issue #167 の 1）
 	 */
 	if a.emailTaken(req.Email) {
-		writeErr(w, http.StatusBadRequest, "このメールアドレスはすでに登録されています")
+		writeErr(w, http.StatusBadRequest, msgEmailTaken)
 		return
 	}
 	// 8〜128文字（文字数で数える）。よく使われるパスワードは拒否する（password.go）

@@ -14,7 +14,7 @@ import { useSession } from '../../session';
 import { api } from '../../api/client';
 import { Loading, ErrorBox, Alert } from '../../components/ui';
 import { formatYMD, today } from '../../api/util';
-import { ACCOUNT_CHANGED_TEXT } from '../../messages';
+import { ACCOUNT_CHANGED_TEXT, MSG } from '../../messages';
 import { ContactBookIcon, NapIcon, DiaryIcon, MeasureIcon, DevCheckIcon, ForwardIcon } from '../../components/icons';
 
 /** 項目に、数えている範囲を添える（「担当クラス」「全クラス」） */
@@ -120,7 +120,7 @@ export default function StaffDashboard() {
       )}
       {denied && (
         <div style={{ marginBottom: 16 }}>
-          <Alert soft>開こうとした画面は、管理者のみが利用できます。必要な場合は管理者へ依頼してください。</Alert>
+          <Alert soft>{MSG.adminScreenOnly}</Alert>
         </div>
       )}
 

@@ -333,7 +333,7 @@ export default function GuardianChatScreen() {
                     <textarea aria-label="メッセージの編集" value={draft} onChange={(e) => setDraft(e.target.value)}
                       rows={4} style={{ width: '100%', boxSizing: 'border-box' }} />
                     <div className="muted">残り {charsLeft(draft, 1000)} 文字</div>
-                    {[...draft].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください</div>}
+                    {[...draft].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください。</div>}
                     <div className="row-end" style={{ marginTop: 4 }}>
                       <button className="btn-sm" onClick={() => cancelEdit(m.chat_message_id)}>やめる</button>
                       <button className="btn-sm btn-primary" onClick={() => saveEdit(m.chat_message_id)}
@@ -412,7 +412,7 @@ export default function GuardianChatScreen() {
             </div>
             {/* 残りの文字数を入力欄に示す（基本設計書「入力項目の制約値」(4-9)。GitHub Issue #310） */}
             <div className="muted">残り {charsLeft(text, 1000)} 文字</div>
-            {[...text].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください</div>}
+            {[...text].length > 1000 && <div className="weak" role="alert">本文は1,000文字以内で入力してください。</div>}
           </>
         ) : (
           <div className="muted">{noPostNotice(current.room.room_type)}</div>

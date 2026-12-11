@@ -62,8 +62,8 @@ describe('保護者の氏名・続柄・メールアドレスの検査（GitHub 
     ['続柄が選択肢にない', { relationship: 'おじ' }, '続柄'],
     ['続柄が空', { relationship: '' }, '続柄'],
     ['続柄が無い', { relationship: undefined }, '続柄'],
-    ['大文字・小文字だけが違う既存のメールアドレス', { email: 'NISHIDA.T@EXAMPLE.JP' }, 'すでに登録されています'],
-    ['大文字・小文字だけが違う職員のログインID', { email: 'Suzuki@Hoiku.Example.JP' }, 'すでに登録されています'],
+    ['大文字・小文字だけが違う既存のメールアドレス', { email: 'NISHIDA.T@EXAMPLE.JP' }, '既に登録されています。'],
+    ['大文字・小文字だけが違う職員のログインID', { email: 'Suzuki@Hoiku.Example.JP' }, '既に登録されています。'],
   ])('%s なら登録せず、招待コードも使わない', async (_name, overrides, message) => {
     const code = await api.issueOneInvitationCode(admin, 'C006', 30);
     await expect(api.signUpGuardian(input(code, { email: 'fields@example.jp', ...overrides }))).rejects.toThrow(message);

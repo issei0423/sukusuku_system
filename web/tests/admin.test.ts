@@ -435,7 +435,7 @@ describe('園児情報の登録', () => {
   };
 
   it('よみが空なら登録できない', async () => {
-    await expect(api.saveChild(admin, { ...base, child_name_kana: ' ' }, 'create')).rejects.toThrow('よみを入力してください');
+    await expect(api.saveChild(admin, { ...base, child_name_kana: ' ' }, 'create')).rejects.toThrow('入力が必要な項目が未入力です。');
   });
 
   it('アレルギーは、対象だけでは登録できない', async () => {
@@ -465,7 +465,7 @@ describe('CSV一括登録', () => {
     expect(rows[0].error).toContain('氏名かなが空です');
     expect(rows[0].error).toContain('生年月日の形式が正しくありません');
     expect(rows[0].error).toContain('性別は');
-    expect(rows[0].error).toContain('クラス名が見つかりません');
+    expect(rows[0].error).toContain('クラス名が登録されていません。該当する行を確認してください。');
   });
 
   it('範囲の外の平熱は、取り込みを妨げずに確認を促す', async () => {

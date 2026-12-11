@@ -140,7 +140,7 @@ describe('職員アカウントの発行の入力（GitHub Issue #167 の 1）',
 
   it.each([
     ['ログインIDがメールアドレスの形でない', input('S020', '形式 確認', 'abc2'), '形式'],
-    ['大文字・小文字だけが違うログインID', input('S021', '重複 確認', 'NISHIDA@hoiku.example.jp'), 'すでに使われています'],
+    ['大文字・小文字だけが違うログインID', input('S021', '重複 確認', 'NISHIDA@hoiku.example.jp'), 'このメールアドレスは既に登録されています。'],
     ['すべて空', input('', '', ''), '入力してください'],
     ['氏名が 51 文字', input('S022', 'あ'.repeat(51), 'long-name@hoiku.example.jp'), '50文字以内'],
     ['職員IDが 21 文字', input('S'.repeat(21), '長い 職員ID', 'long-id@hoiku.example.jp'), '20文字以内'],

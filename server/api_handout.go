@@ -191,12 +191,12 @@ func (a *app) handlePostHandout(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed := strings.Split(a.settingText("handout.allowed_types", "application/pdf,image/jpeg,image/png"), ",")
 	if !oneOf(req.FileType, allowed...) {
-		writeErr(w, http.StatusBadRequest, "掲載できるのは PDF・JPEG・PNG のファイルです")
+		writeErr(w, http.StatusBadRequest, "掲載できるのは PDF・JPEG・PNG のファイルです。")
 		return
 	}
 	maxMB := a.settingInt("attachment.max_size_mb", 10)
 	if req.FileSize <= 0 || req.FileSize > int64(maxMB)*1024*1024 {
-		writeErr(w, http.StatusBadRequest, "ファイルは"+itoa64(int64(maxMB))+"MB までです")
+		writeErr(w, http.StatusBadRequest, "ファイルは"+itoa64(int64(maxMB))+"MB までです。")
 		return
 	}
 	if req.ClassID != nil {

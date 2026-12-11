@@ -343,7 +343,7 @@ run('Go サーバとの結合', () => {
       // 規約に同意していない登録・大文字違いの既存のメールアドレスは受け付けない（GitHub Issue #170）
       await expect(http.api.signUpGuardian({ ...base, email: 'noagree@example.jp', terms_agreed: false }))
         .rejects.toThrow(/利用規約/);
-      await expect(http.api.signUpGuardian({ ...base, email: 'NISHIDA.T@EXAMPLE.JP' })).rejects.toThrow(/すでに登録/);
+      await expect(http.api.signUpGuardian({ ...base, email: 'NISHIDA.T@EXAMPLE.JP' })).rejects.toThrow(/既に登録されています。/);
     } finally {
       restoreJar(adminJar);
       const row = (await http.api.invitationCodes(dummy)).find((c) => c.code === code)!;
