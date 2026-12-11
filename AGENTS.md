@@ -96,3 +96,13 @@ cd web && npm run dev:mock                             # サーバを立てず�
 - commit のメッセージは、何をしたかを日本語の文で書く。例：「午睡チェックを、ダイアログを開かずに園児の行で直接記録する形にした」。関係する Issue は「（#136）」のように添える。
 - PR の本文は日本語で、何を・なぜ・確かめたこと・**確かめていないこと**を書く。Issue を閉じるなら `Closes #番号`。チェック欄は `.github/pull_request_template.md` にある。
 - 1 つの PR に、関係のない変更を混ぜない。
+
+## オーケストレーション（任意）
+
+大きな依頼を、指揮所と実行セッションに分けて回す道具が `agent-harness/orchestra/` にある。入れるかは1人ずつ決める。次の決まりは、worktree 直下に `.orchestra-task.md` があるとき（実行セッションのとき）だけ効く。
+
+- 最初に `.orchestra-map.md` と `.orchestra-task.md` を読む。リポジトリ全体を調べ直さない。
+- カードの write に書かれたファイル以外は変えない。要るときは止めて、完了報告の「共通変更依頼」に書く。
+- 完了したら commit し、カード（`.orchestra-task.md`）の末尾に完了報告を書く。
+- ボードと他のカードは触らない。`.orchestra*` は commit しない。
+- 入れ方・コマンド・規約は `agent-harness/orchestra/README.md`。
