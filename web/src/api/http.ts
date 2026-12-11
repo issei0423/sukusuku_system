@@ -19,7 +19,7 @@ import type {
   MisdeliveryRow, RetractedRow, NapChildState, NapAbnormalRow, NapSearchRow,
   DevListRow, DevScheduleRow, CsvRow, FiscalClassRow, StaffAccountRow,
   GuardianAccountRow, InvitationCodeRow, OperationLogRow, StaffSummary, GuardianHomeRow,
-  DevDraftView, GuardianDiary,
+  DevDraftView, DevEntry, DevSaved, GuardianDiary,
   ContactPage, ContactMonth, ContactClassView, ContactHome, ContactHomeInput, NapSleep, NapExclusion, GrowthRecord,
 } from './shapes';
 import type { SendPhotoInput, SendPhotoResult, PendingDiary } from './shapes';
@@ -640,11 +640,15 @@ const apiGrowth = {
     get<DevDraftView | null>(
       `/api/children/${childId}/development/draft` + qs({ checked_on: checkedOn })),
 
+  /** 入力画面を開くときの宛先と、いちばん新しい下書きの実施日（server/api_dev.go の handleDevelopmentEntry） */
+  entryFor: (_u: SessionUser, childId: string) =>
+    get<DevEntry>(`/api/children/${childId}/development/entry`),
+
   saveCheck: (
     _u: SessionUser, childId: string, checkedOn: string,
     results: { development_item_id: number; result: string | null }[],
     note: string, status: '1' | '2', guardianMessage: string | null = null, acknowledgedNames?: string[],
-  ) => post<DevelopmentCheck>('/api/development/checks', {
+  ) => post<DevSaved>('/api/development/checks', {
     child_id: childId, checked_on: checkedOn, results, note, status, guardian_message: guardianMessage,
     acknowledged_names: acknowledgedNames ?? [],
   }),

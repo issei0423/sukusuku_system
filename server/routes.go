@@ -201,6 +201,7 @@ func (a *app) routeGrowth(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/development/share-settings", a.handleSetShareable)
 	mux.HandleFunc("GET /api/children/{childID}/development/previous", a.handlePreviousCheck)
 	mux.HandleFunc("GET /api/children/{childID}/development/draft", a.handleDraftCheck)
+	mux.HandleFunc("GET /api/children/{childID}/development/entry", a.handleDevelopmentEntry)
 
 	mux.HandleFunc("GET /api/physical/class-status", a.handlePhysicalClassStatus)
 	mux.HandleFunc("GET /api/physical/growth-band", a.handleGrowthBand)

@@ -53,7 +53,7 @@ import { isAutomatic } from './automatic';
 import type { SessionStatus } from './shapes';
 import type {
   LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryAttachmentInput, DiaryIncidentInput, ChatRoomView, NapChildState, DevListRow, CsvRow,
-  DevDraftView,
+  DevDraftView, DevEntry, DevSaved, DevDelivery,
   ContactHome, ContactHomeInput, ContactPage, ContactMonth, ContactMonthDay, ContactClassView, ContactClassRow, ContactEvent, ContactClass, ContactFacility,
   NapSleep, NapExclusion, HomeState, GuardianToday, TodayItem, MealAmount,
   GrowthRecord, GrowthMeasurement, GrowthEntry,
@@ -3158,6 +3158,19 @@ export const devApi = {
   },
 
   /**
+   * 入力画面を開くときの前提。宛先（保護者へのひとことの宛先）と、いちばん新しい下書きの実施日（無ければ null）。
+   * 開き直した下書きの実施日と、その日の月齢の区分を保つため（GitHub Issue #306）。確定した記録は数えない。
+   * 参照できる人は draftFor と同じ。サーバ側は server/api_dev.go の handleDevelopmentEntry
+   */
+  async entryFor(user: SessionUser, childId: string): Promise<DevEntry> {
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
+    if (!canSeeChild(user, childId)) return fail('この園児を参照する権限がありません');
+    const drafts = db.developmentChecks.filter((c) => c.child_id === childId && c.status === '1')
+      .map((c) => c.checked_on).sort();
+    return ok({ recipient: recipientOf(childId), draftCheckedOn: drafts[drafts.length - 1] ?? null });
+  },
+
+  /**
    * 保存。status='1' が下書き、'2' が確定
    * 「未入力」はレコードを作らないことで表す。「未確認」は result='3' として保持する（基本設計書 5-7）
    */
@@ -3169,7 +3182,7 @@ export const devApi = {
     guardianMessage: string | null = null,
     /** 他児の名前の注意で承諾した名前（詳細設計書「他児の名前の照合」(4-5 (2))） */
     acknowledgedNames?: string[],
-  ): Promise<DevelopmentCheck> {
+  ): Promise<DevSaved> {
     if (user.role === '3') return fail('発達チェックの入力は職員のみが行えます');
     // その園児を書ける職員（contactAccess の write）。フリーの職員は書けない（server/api_dev_write.go と同じ）
     if (!contactAccess(user, childId).write) return fail('この園児を記録する権限がありません');
@@ -3265,9 +3278,22 @@ export const devApi = {
     if (status === '2') advanceDevelopmentSchedule(user, check, childId, checkedOn);
     // 下書きでも、一覧の未入力の数が変わる。保護者へは確定したときだけ
     publishDevelopment(childId, status === '2');
-    return ok(check);
+    // 確定したときだけ、保護者へ届くかを添える（server/api_dev_write.go の developmentDelivery）
+    return ok(status === '2' ? { ...check, delivery: developmentDelivery(check.development_check_id, childId, message) } : { ...check });
   },
 };
+
+/**
+ * 確定した記録が保護者の成長の記録へ届くか。画面が確定のあとの結果の文を選ぶのに使う
+ * （詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12 (2))、図/画面詳細図「発達チェック入力画面」(6-2) 項目16）。
+ * 届くものは、共有する項目のうち「確認できた」ものと、保護者へのひとこと。共有の設定の行が無い項目は共有する。
+ * 保護者が登録しているかは、有効な紐づけ（1）があるか。サーバ側は server/api_dev_write.go の developmentDelivery
+ */
+function developmentDelivery(checkId: number, childId: string, message: string | null): DevDelivery {
+  const delivered = !!message || sharedConfirmedItems(checkId).length > 0;
+  if (!delivered) return 'none';
+  return recipientOf(childId).relationships.length === 0 ? 'unregistered' : 'shared';
+}
 
 const devApi2 = {
   /**

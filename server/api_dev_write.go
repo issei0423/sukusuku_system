@@ -246,7 +246,45 @@ func (a *app) handleSaveDevelopmentCheck(w http.ResponseWriter, r *http.Request)
 
 	row := a.db.QueryRow(`SELECT `+checkColumns+` FROM t_development_check WHERE development_check_id = ?`, checkID)
 	c, _ := a.scanCheck(row)
-	writeJSON(w, http.StatusOK, c)
+	out := savedCheckOut{DevelopmentCheck: c}
+	if req.Status == "2" {
+		out.Delivery = a.developmentDelivery(checkID, req.ChildID, newMessage)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// savedCheckOut は、保存したあとの応答。記録のほかに、確定したとき保護者へ届くかを添える（下書きは null）
+type savedCheckOut struct {
+	DevelopmentCheck
+	// none:届くものが無い／unregistered:届くものはあるが、保護者がまだ登録していない／shared:届く
+	Delivery string `json:"delivery,omitempty"`
+}
+
+/*
+developmentDelivery は、確定した記録が保護者の成長の記録へ届くかを返す。画面が確定のあとの結果の文を選ぶのに使う。
+
+詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12 (2)) の結果の文：届くものがあるとき「確定しました。保護者が見られる状態です。」、
+保護者が未登録なら「確定しました。保護者が登録すると読めます。」、届くものが無いとき「確定しました。」。
+届くものは、共有する項目のうち「確認できた」ものと、保護者へのひとこと（所見・「一部」「未確認」は届かない。
+図/画面詳細図「発達チェック入力画面」(6-2) 項目16）。共有の設定の行が無い項目は共有する（api_growth.go と同じ）。
+保護者が登録しているかは、有効な紐づけ（1）があるか（recipientOf と同じ）。画面側のモックは web/src/api/mock.ts の developmentDelivery
+*/
+func (a *app) developmentDelivery(checkID int64, childID, message string) string {
+	delivered := message != ""
+	if !delivered {
+		var n int
+		a.db.QueryRow(`SELECT COUNT(*) FROM t_development_result r
+			LEFT JOIN m_share_setting s ON s.development_item_id = r.development_item_id
+			WHERE r.development_check_id = ? AND r.result = '1' AND COALESCE(s.is_shareable, 1) = 1`, checkID).Scan(&n)
+		delivered = n > 0
+	}
+	if !delivered {
+		return "none"
+	}
+	if len(a.recipientOf(childID).Relationships) == 0 {
+		return "unregistered"
+	}
+	return "shared"
 }
 
 /*

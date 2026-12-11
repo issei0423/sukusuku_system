@@ -306,6 +306,23 @@ export interface DevDraftView {
   confirmedAt: string | null;
 }
 
+/**
+ * 発達チェック入力画面を開くときの前提（GET /api/children/{id}/development/entry）。
+ * 宛先の表示と、下書きがあるときの実施日（開き直しても実施日を保つため。GitHub Issue #306）
+ */
+export interface DevEntry {
+  /** 保護者へのひとことの宛先（画面詳細図「発達チェック入力画面」(6-2) 項目15） */
+  recipient: ContactRecipient;
+  /** その園児の下書きのうち、いちばん新しい実施日。無ければ null（実施日の初期値は本日） */
+  draftCheckedOn: string | null;
+}
+
+/** 確定したときに保護者の成長の記録へ届くか。none:届くものが無い／unregistered:届くが保護者が未登録／shared:届く */
+export type DevDelivery = 'none' | 'unregistered' | 'shared';
+
+/** 発達チェックを保存した応答。確定したときだけ delivery が付く（下書きは届かない） */
+export type DevSaved = DevelopmentCheck & { delivery?: DevDelivery };
+
 export interface DevScheduleRow {
   child: Child;
   ageMonths: number;

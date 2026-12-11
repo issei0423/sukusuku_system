@@ -191,6 +191,31 @@ func (a *app) handleDraftCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 /*
+handleDevelopmentEntry は、発達チェック入力画面を開くときの前提を返す。
+
+  - recipient：宛先の表示（画面詳細図「発達チェック入力画面」(6-2) 項目15）。保護者へのひとことの宛先は、その園児と、届く保護者の続柄
+  - draftCheckedOn：その園児の下書き（status 1）のうち、いちばん新しい実施日。無ければ null
+
+下書きがあれば、開き直したとき実施日をその日にして、その日の月齢の区分と項目を出す
+（画面詳細図 6-2 項目3「実施日の時点の月齢で区分とチェック項目が決まる」。GitHub Issue #306）。
+下書きが無いときの実施日の初期値は本日（同項目）。参照できる人は handleDraftCheck と同じ。モックは web/src/api/mock.ts の entryFor
+*/
+func (a *app) handleDevelopmentEntry(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.requireStaff(w, r)
+	if !ok {
+		return
+	}
+	childID := r.PathValue("childID")
+	if !a.canSeeChild(u, childID) {
+		writeForbidden(w, "この園児を参照する権限がありません")
+		return
+	}
+	var on sql.NullString
+	a.db.QueryRow(`SELECT MAX(checked_on) FROM t_development_check WHERE child_id = ? AND status = '1'`, childID).Scan(&on)
+	writeJSON(w, http.StatusOK, map[string]any{"recipient": a.recipientOf(childID), "draftCheckedOn": nullStr(on)})
+}
+
+/*
 confirmedAt は、確定した記録を最後に確定した日時を返す。下書きと、記録が見つからないときは nil。
 
 確定したあとに開き直したとき、確定済みであることと、いつ・誰が確定したかを入力画面に出すために使う

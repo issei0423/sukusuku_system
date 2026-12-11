@@ -3,7 +3,7 @@
  * 典拠：図/画面詳細図.md「発達チェック入力画面」(6-1)
  *
  * 免責表示を保存操作の直上に固定する。比較を見ながら入力する画面であり、
- * 判断と取り違えられやすいため。
+ * 判断と取り違えられやすいため。文言は基本設計書「メッセージ一覧」(4-12) の「発達チェックの比較表示」。
  * 「未入力」と「未確認」は別の状態。未確認は結果として保持し、未入力はチェック漏れの対象となる。
  * 区分は月齢から自動で表示するが、項目はマスタから読む。園が調整できるため。
  */
@@ -13,6 +13,8 @@ import { useAsync } from '../../hooks';
 import { useSession } from '../../session';
 import { api, staffName } from '../../api/client';
 import { Loading, ErrorBox, Empty, Field, Alert, Disclaimer, Modal } from '../../components/ui';
+import PhraseMenu from '../../components/PhraseMenu';
+import RecipientBadge from '../../components/RecipientBadge';
 import { DEVELOPMENT_RESULT } from '../../api/codes';
 import { ageInMonths, charsLeft, clipChars, formatAge, formatHM, formatYMD, today } from '../../api/util';
 import type { DevelopmentResult } from '../../api/types';
@@ -22,14 +24,24 @@ import { notify } from '../../components/feedback';
 import { MSG, TEXT } from '../../messages';
 import { BackIcon, SaveIcon, ConfirmIcon } from '../../components/icons';
 
-const DISCLAIMER = '本機能は発達の判定・診断を行うものではありません。';
+// 基本設計書「メッセージ一覧」(4-12) の免責表示（発達チェックの比較表示）。図/画面詳細図「発達チェック入力画面」(6-2) 項目9
+const DISCLAIMER = '本表示は記録の比較であり、発達の判定・診断を行うものではありません。';
 
 export default function DevInputScreen() {
   const { user } = useSession();
   const { childId } = useParams();
   const navigate = useNavigate();
 
-  const [checkedOn, setCheckedOn] = useState(today());
+  /*
+   * 実施日の初期値は本日。ただし、その園児の下書きがあれば、いちばん新しい下書きの実施日で開く。
+   * 本日で開くと、前の日に保存した下書きが出てこず、区分と項目も今日の月齢のものになる
+   * （図/画面詳細図「発達チェック入力画面」(6-2) 項目3「実施日の時点の月齢で区分とチェック項目が決まる」。GitHub Issue #306）。
+   * 利用者が実施日を選び直したあとは、その日を保つ
+   */
+  const [pickedOn, setPickedOn] = useState<string | null>(null);
+  const entry = useAsync(() => api.entryFor(user!, childId!), [childId]);
+  const checkedOn = pickedOn ?? entry.data?.draftCheckedOn ?? today();
+  const setCheckedOn = setPickedOn;
   const child = useAsync(() => api.getChild(user!, childId!), [childId]);
 
   // 基準日は実施日。現在日ではない（基本設計書「月齢の算出」(4-8)）
@@ -68,7 +80,7 @@ export default function DevInputScreen() {
   const save = async (status: '1' | '2', acknowledged: string[] = []) => {
     setBusy(true); setError(null);
     try {
-      await api.saveCheck(
+      const saved = await api.saveCheck(
         user!, childId!, checkedOn,
         (items.data ?? []).map((it) => ({
           development_item_id: it.development_item_id,
@@ -79,11 +91,13 @@ export default function DevInputScreen() {
       setNameCheck(null);
       /*
        * 結果の表示（詳細設計書「職員の画面から成長の記録へ届けるもの」(2-12 (2)) の文言）。
-       * 【仮置き】届くものがあるかは、ひとことか「確認できた」が1つでもあるかで見る。項目の共有範囲と、保護者がまだ登録していない
-       * ときの「確定しました。保護者が登録すると読めます。」は見分けていない（web/仮置き値.md）
+       * 届くものがあるか（共有する項目の「確認できた」・ひとこと）と、保護者が登録しているかは、サーバが応答の delivery で返す
+       * （server/api_dev_write.go の developmentDelivery）。「取り消す」は添えない（確定は取り消せない）
        */
-      const delivered = !!guardianMessage.trim() || Object.values(results).includes('1');
-      notify(status === '1' ? TEXT.devDraftSaved : delivered ? TEXT.devConfirmedShared : TEXT.devConfirmed);
+      notify(status === '1' ? TEXT.devDraftSaved
+        : saved.delivery === 'shared' ? TEXT.devConfirmedShared
+        : saved.delivery === 'unregistered' ? TEXT.devConfirmedUnregistered
+        : TEXT.devConfirmed);
       navigate('/staff/growth');
     } catch (e) {
       const err = e as Error & { kind?: string; names?: string[]; matches?: NameMatch[] };
@@ -96,7 +110,7 @@ export default function DevInputScreen() {
     } finally { setBusy(false); }
   };
 
-  if (child.loading) return <Loading />;
+  if (child.loading || entry.loading) return <Loading />;
   if (child.error) return <ErrorBox text={child.error} />;
   const c = child.data;
   if (!c) return null;
@@ -198,7 +212,8 @@ export default function DevInputScreen() {
           <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
           前回の記録と並べて表示する
         </label>
-        {previous.data && (
+        {/* 前回の記録の領域（前回の実施日・月齢と項目ごとの変化）。「並べて表示する」を外すと、実施日・月齢も含めて消える（画面詳細図 6-2 項目7・8） */}
+        {compare && previous.data && (
           <div className="muted" style={{ marginTop: 4 }}>
             前回：{formatYMD(previous.data.check.checked_on)}
             （{formatAge(c.birth_date, previous.data.check.checked_on)}）
@@ -209,13 +224,18 @@ export default function DevInputScreen() {
       {/*
         保護者へのひとこと。所見の下に別の欄として置く（詳細設計書 (2-12 (2))、図/画面詳細図「発達チェック入力画面」(6-2) の項目14〜16）。
         発達の記録は外部の AI へ送らないため、AI のボタンは置かない（基本設計書「文章の下書き（AI）」(4-11)）。
-        定型文（PhraseMenu）と宛先の表示（RecipientBadge）は PR #201 の部品と合わせるときに置く
+        定型文（PhraseMenu。使う場所は「園から」(1)の候補。決めたこと D-29）は欄の下に、宛先の表示（RecipientBadge）は
+        ひとこと欄に文があるときに「確定する」の直前に置く（連絡帳の送る欄と同じ部品）
       */}
       <section className="card">
         <label htmlFor={messageId} className="field-title">{TEXT.guardianMessageLabel}</label>
         <textarea id={messageId} value={guardianMessage} onChange={(e) => setGuardianMessage(clipChars(e.target.value, 500))}
           readOnly={messageLocked} aria-describedby={confirmed ? `${messageId}-rest ${messageId}-fix` : `${messageId}-rest`} />
-        <div className="muted" id={`${messageId}-rest`} style={{ marginTop: 4 }}>残り {charsLeft(guardianMessage, 500)} 文字</div>
+        <div className="contact-composer-tools" style={{ marginTop: 4 }}>
+          <PhraseMenu scope="1" disabled={messageLocked}
+            onPick={(body) => setGuardianMessage((t) => clipChars(t ? `${t}${body}` : body, 500))} />
+          <span className="muted contact-count" id={`${messageId}-rest`}>残り {charsLeft(guardianMessage, 500)} 文字</span>
+        </div>
         {confirmed && (
           <div className="muted" id={`${messageId}-fix`} style={{ marginTop: 4 }}>
             {messageLocked ? MSG.guardianMessageFixForbidden : TEXT.guardianMessageCorrectionNote}
@@ -257,6 +277,12 @@ export default function DevInputScreen() {
           <div>
             直すときは、内容を変えて「確定する」を押すと、この記録を書き換えます（新しい記録は増えません。下書きには戻せません）。
           </div>
+        </div>
+      )}
+      {/* 保護者へのひとこと欄に文があるときだけ、確定の前に宛先を示す。この表示が確認を兼ねる（画面詳細図 6-2 項目15） */}
+      {guardianMessage.trim() && entry.data && (
+        <div style={{ marginTop: 12 }}>
+          <RecipientBadge recipient={entry.data.recipient} className={null} />
         </div>
       )}
       <div className="row-end" style={{ marginTop: 12 }}>
