@@ -663,14 +663,19 @@ const apiGrowth = {
   applyRecommendedSchedules: (_u: SessionUser) =>
     post<{ applied: number }>('/api/development/schedules/apply', {}),
 
+  /** items が発達チェックの項目、share_physical が身体測定の行（設定 growth.share_physical。server/api_dev.go） */
   shareSettings: (_u: SessionUser) =>
-    get<{ item: DevelopmentItem; categoryName: string; isShareable: boolean }[]>(
+    get<{ items: { item: DevelopmentItem; categoryName: string; isShareable: boolean }[]; share_physical: boolean }>(
       '/api/development/share-settings'),
 
   setShareable: (_u: SessionUser, itemId: number, shareable: boolean) =>
     post<void>('/api/development/share-settings', {
       development_item_id: itemId, is_shareable: shareable,
     }),
+
+  /** 身体測定の行を切り替える（設定 growth.share_physical を書き換える） */
+  setSharePhysical: (_u: SessionUser, shared: boolean) =>
+    post<void>('/api/development/share-settings', { share_physical: shared }),
 
   /* ---- 身体測定 ---- */
   classStatus: (_u: SessionUser, classId: number, measuredOn: string) =>

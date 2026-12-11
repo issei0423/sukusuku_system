@@ -15,6 +15,7 @@ import App from '../src/App';
 import { SessionProvider } from '../src/session';
 import * as db from '../src/api/mockDb';
 import { normalizeRoomQuery, matchesRoomQuery, childNameOfRoom } from '../src/screens/chat/roomSearch';
+import { chatApi as api } from '../src/api/mock';
 import type { SessionUser } from '../src/api/types';
 
 const admin: SessionUser = {
@@ -74,6 +75,35 @@ describe('一致のしかた（roomSearch.ts）', () => {
   });
 });
 
+describe('よみでの一致（画面詳細図 4-1 項目24「クラスと園児名（よみでも）」。受け入れテスト 03-033）', () => {
+  it('ひらがなとカタカナを同じに扱い、園児名のよみにも当てる。よみの無い部屋は園児名だけで当てる', () => {
+    expect(normalizeRoomQuery('ニシダ　タロウ')).toBe('にしだたろう');
+    expect(normalizeRoomQuery('ﾆｼﾀﾞ')).toBe('にしだ');
+    const room = { room_name: '西田 太郎の保護者', child_name_kana: 'にしだ たろう' };
+    for (const q of ['にしだ', 'ニシダ', 'たろう', 'タロウ', 'にしだたろう', 'ニシダ タロウ', ' に し だ ']) {
+      expect(matchesRoomQuery(room, q), q).toBe(true);
+    }
+    expect(matchesRoomQuery(room, 'えんどう')).toBe(false);
+    // 園児名の漢字でも、今までどおり当たる
+    expect(matchesRoomQuery(room, '西田')).toBe(true);
+    // よみが無い（null・未指定）ときは、よみで当てず、漢字だけ
+    expect(matchesRoomQuery({ room_name: '西田 太郎の保護者', child_name_kana: null }, 'にしだ')).toBe(false);
+    expect(matchesRoomQuery({ room_name: '西田 太郎の保護者' }, '西田')).toBe(true);
+  });
+
+  it('モックのチャンネル一覧は、職員の応答にだけ個人チャットの園児のよみを入れる（server/api_chat.go と同じ）', async () => {
+    const kanaOfTaro = async (user: SessionUser) => (await api.rooms(user)).find((v) => v.room.child_id === 'C001')?.room.child_name_kana;
+    expect(await kanaOfTaro(admin)).toBe('にしだ たろう');
+    const guardian: SessionUser = {
+      account_id: 6, email: 'nishida.t@example.jp', role: '3', display_name: '西田 拓也',
+      staff_id: null, guardian_id: 'G001', class_id: null, class_name: null, is_temp_password: false, terms_agreed: true,
+    };
+    expect(await kanaOfTaro(guardian)).toBeUndefined();
+    const nonPersonal = (await api.rooms(admin)).filter((v) => v.room.room_type !== '4');
+    expect(nonPersonal.every((v) => v.room.child_name_kana === undefined)).toBe(true);
+  });
+});
+
 describe('「保護者との個人チャット」の絞り込み（画面詳細図 4-1 項目24）', () => {
   it('名前の一部で、その欄の行だけに絞る。件数を読み上げへ伝え、未対応の印はそのまま', async () => {
     open('/staff/chat');
@@ -92,6 +122,16 @@ describe('「保護者との個人チャット」の絞り込み（画面詳細�
     expect(hits.length).toBeGreaterThan(1);
     expect(hits.every((n) => n.replace(/の園とのやりとり$/, '').includes('田'))).toBe(true);
     expect(countStatus().textContent).toBe(`${hits.length} 件`);
+  });
+
+  it('よみ（ひらがな・カタカナ）でも絞れる。「にしだ」で西田 太郎だけに絞られる', async () => {
+    open('/staff/chat');
+    await settled();
+    for (const q of ['にしだ', 'ニシダ', 'たろう', 'にしだ たろう']) {
+      type(q);
+      expect(namesIn(PERSONAL), q).toEqual(['西田 太郎の園とのやりとり']);
+    }
+    expect(countStatus().textContent).toBe('1 件');
   });
 
   it('空白（半角・全角）を入れても入れなくても当たる', async () => {
@@ -165,10 +205,11 @@ describe('「保護者との個人チャット」の絞り込み（画面詳細�
     await settled();
     const others = ['園・職員', 'クラス・グループ', '外れたチャンネル（閲覧のみ）'];
     const before = Object.fromEntries(others.map((g) => [g, namesIn(g)]));
-    expect(before['クラス・グループ']).toContain('さくら組');
+    expect(before['クラス・グループ']).toContain('ひまわり組');
 
-    // 「さくら」は園児名に無い（クラス名にはある）。個人チャットだけが 0 件になり、クラスの欄は変わらない
-    type('さくら');
+    // 「ひまわり」は園児名にもそのよみにも無い（クラス名にはある。「さくら」は松本 咲良のよみに当たるため使えない）。
+    // 個人チャットだけが 0 件になり、クラスの欄は変わらない
+    type('ひまわり');
     expect(namesIn(PERSONAL)).toEqual([]);
     for (const g of others) expect(namesIn(g), g).toEqual(before[g]);
     // 検索欄は個人チャットの欄にだけある
