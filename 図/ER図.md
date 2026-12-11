@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | :-- | :-- |
 | 対象システム | 保育支援システム（すくすくシステム） |
-| 版数 | 第 2.6 版 |
+| 版数 | 第 2.7 版 |
 | 作成日 | 2026 年 8 月 4 日 |
 | 典拠 | `要件定義書.md` 第3.2版、`基本設計書.md` 第3.4版「データベース設計」(5) |
 | 作成区分 | チーム開発演習 基本設計 |
@@ -12,6 +12,7 @@
 
 | 版 | 日付 | 変更内容 |
 | :-: | :-: | :-- |
+| 2.7 | 2026/12/11 | 受け入れテストの第2段（GitHub Issue #454）で推しで決めたものに合わせた（`基本設計書.md` 第3.14版、`詳細設計書.md` 第1.18版。理由は `ナレッジ/決定事項.md` 2026-12-11）。①`m_guardian.phone_number1` の「必須」を、「空を許す。必須は経路の検査で守る」に改めた（移しで空の行が残る間は NOT NULL にしない）。②連絡帳の3表（`t_contact_event`・`t_contact_class`・`t_contact_facility`）に、取り消した時点の家庭の数と保護者の数 `cancel_read_family_count`・`cancel_read_guardian_count` を足した。`t_misdelivery_record` と `m_guardian.phone_number2` は、すでに図のとおりのため変えていない |
 | 2.6 | 2026/10/29 | 日誌（`t_diary`）に保護者へ共有する印 `share_to_guardian` を足した（`基本設計書.md` 第3.6版。保育士が共有を選んで申請し、管理者が承認した個人日誌を保護者が読む。理由は `ナレッジ/決定事項.md` 2026-10-29） |
 | 2.5 | 2026/10/19 | `t_nap_abnormal` に `corrected_at`（最後に修正した時刻。修正ありの印）を足した。異常時の記録も、午睡チェックの記録と同じく行を書き換えて修正し、修正前・修正後の値と理由を操作ログに残す（`基本設計書.md` 第3.4版「記録の修正と改ざん防止」(4-8)・「足した列」(5-7)） |
 | 2.4 | 2026/10/18 | **設計の細部の見直し（共通の仕組み）に合わせた。** `t_guardian_child` の自動採番の `guardian_child_id` を外し、`guardian_id`・`child_id` の複合の主キーにした（`基本設計書.md`「クラスと紐づけ」(5-3)・「操作ログ（t_operation_log）」(5-9) の対象レコードの入れ方、実装の `schema.sql` と同じ）。理由は `ナレッジ/決定事項.md` 2026-10-18「設計の細部の見直し（保護者へ届ける流れ・共通の仕組み）で直したもの」 |
@@ -143,7 +144,7 @@ erDiagram
         varchar guardian_id PK "保護者ID"
         bigint account_id FK "m_account を参照。一意"
         varchar guardian_name "氏名"
-        varchar phone_number1 "緊急連絡先の電話番号（優先）。必須"
+        varchar phone_number1 "緊急連絡先の電話番号（優先）。空を許す。必須は経路の検査で守る"
         varchar phone_number2 "緊急連絡先の電話番号（予備）"
         datetime created_at "登録日時"
         datetime updated_at "更新日時"
@@ -331,6 +332,8 @@ erDiagram
         varchar staff_id FK "記録した職員"
         datetime corrected_at "訂正した時刻"
         boolean is_deleted "取り消し"
+        int cancel_read_family_count "取り消した時点で読んでいた家庭の数"
+        int cancel_read_guardian_count "取り消した時点で読んでいた保護者の数"
     }
     t_contact_class {
         bigint contact_class_id PK "自動採番"
@@ -343,6 +346,8 @@ erDiagram
         datetime recorded_at "記録した時刻"
         datetime corrected_at "訂正した時刻"
         boolean is_deleted "取り消し"
+        int cancel_read_family_count "取り消した時点で読んでいた家庭の数"
+        int cancel_read_guardian_count "取り消した時点で読んでいた保護者の数"
     }
     t_contact_facility {
         bigint contact_facility_id PK "自動採番"
@@ -354,6 +359,8 @@ erDiagram
         datetime recorded_at "送った時刻"
         datetime corrected_at "訂正した時刻"
         boolean is_deleted "取り消し"
+        int cancel_read_family_count "取り消した時点で読んでいた家庭の数"
+        int cancel_read_guardian_count "取り消した時点で読んでいた保護者の数"
     }
     t_contact_photo {
         bigint contact_photo_id PK "自動採番"
