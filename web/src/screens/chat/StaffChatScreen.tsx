@@ -670,7 +670,18 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, onR
         既読は自分の発言にだけ出す。保護者が参加するチャンネルでは、保護者の既読だけを数える
         （要件定義書「チャットツール」(4-3)「既読確認」。server/api_chat.go の readCountRoles。GitHub Issue #171）
       */}
-      {mine && !editing && (
+      {/*
+        保護者が参加するチャンネルでは、職員が送ったメッセージに「保護者の既読 n／m 名」を、そのチャンネルの職員全員に出す
+        （送った本人に限らない。職員の既読は数えない。図/画面詳細図「チャット画面（職員）」(4-1) 項目4、基本設計書「既読確認」(4-7)）。
+        職員だけのチャンネルでは、自分が送ったメッセージに職員の既読の人数を添える。
+        【仮置き】押して「まだ読んでいない家庭」を開く動き（項目22）は次の段。いまは文字だけ（web/仮置き値.md）
+      */}
+      {!editing && message.guardian_total !== undefined && (
+        <div className="read" title="そのメッセージを読める保護者のうち、開いた人数">
+          保護者の既読 {message.guardian_read_count ?? 0}／{message.guardian_total} 名
+        </div>
+      )}
+      {mine && !editing && message.guardian_total === undefined && (
         <div className="read" title={showRole ? '保護者のうち、読んだ人数' : undefined}>既読 {readCount}</div>
       )}
 

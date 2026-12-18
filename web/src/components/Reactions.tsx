@@ -7,6 +7,10 @@
  *
  * 保護者のチャット画面は、付けるためのボタンを常には出さない（showAdd=false）。
  * メッセージを長押しして開く操作の一覧から付ける（GuardianChatScreen.tsx）。
+ *
+ * 職員の画面には、どの家庭が反応したかを、種別ごとに園児名で添える（reacted_families。
+ * 図/画面詳細図「チャット画面（職員）」(4-1)「どの家庭が反応したかを職員の画面で見られる」）。保護者の応答には入っていない。
+ * 【仮置き】見せ方（種別ごとに「名前：園児名、園児名」の1行）は設計が定めていない（web/仮置き値.md）
  */
 import { useState } from 'react';
 import { REACTION } from '../api/codes';
@@ -19,7 +23,9 @@ export default function Reactions({ reactions, onToggle, showAdd = true }: {
 }) {
   const [open, setOpen] = useState(false);
   if (!showAdd && reactions.length === 0) return null;
+  const withFamilies = reactions.filter((r) => (r.reacted_families?.length ?? 0) > 0);
   return (
+    <>
     <div className="reactions">
       {reactions.map((r) => (
         <button key={r.reaction_type} type="button"
@@ -42,5 +48,11 @@ export default function Reactions({ reactions, onToggle, showAdd = true }: {
         </button>
       ))}
     </div>
+    {withFamilies.map((r) => (
+      <div key={r.reaction_type} className="reacted-families">
+        <span aria-hidden="true">{REACTION[r.reaction_type]?.emoji ?? '?'}</span> {REACTION[r.reaction_type]?.label ?? 'リアクション'}：{r.reacted_families!.join('、')}
+      </div>
+    ))}
+    </>
   );
 }

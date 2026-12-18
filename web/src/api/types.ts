@@ -407,6 +407,14 @@ export interface ChatMessage {
    * 保護者が参加するチャンネルでは保護者の既読だけを数える（GitHub Issue #171。server/api_chat.go の readCountRoles）
    */
   read_count?: number;
+  /**
+   * 保護者の既読 n／m 名の n（そのメッセージを読める有効な保護者のうち、開いた人の数。職員の既読は数えない）。
+   * 職員にだけ返す。保護者が参加するチャンネルで、職員が送った（取り消していない）メッセージについて返す
+   * （詳細設計書「チャット」(4-14 (2))。server/api_chat_readers.go の guardianReadOf）
+   */
+  guardian_read_count?: number;
+  /** 保護者の既読 n／m 名の m（そのメッセージをいま読める有効な保護者アカウントの数）。guardian_read_count と一緒に返す */
+  guardian_total?: number;
   /** リアクションの集計。種別ごとの人数と、自分が付けているか */
   reactions?: ReactionSummary[];
 }
@@ -416,6 +424,11 @@ export interface ReactionSummary {
   reaction_type: string;
   count: number;
   mine: boolean;
+  /**
+   * その種別を付けた保護者の家庭の園児名。職員の応答にだけ入る（保護者には数だけを返す）。
+   * 家庭は重複させず、職員のリアクションは数えない。クラスで絞らない（詳細設計書「チャット」(4-14 (2))。server/api_chat_readers.go）
+   */
+  reacted_families?: string[];
 }
 
 /** 配布物の種類（t_handout.handout_type） */

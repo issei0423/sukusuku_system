@@ -151,6 +151,7 @@ func (a *app) routeChat(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chat/messages/{id}/retract", a.handleRetractMessage)
 	mux.HandleFunc("POST /api/chat/messages/{id}/edit", a.handleEditMessage)
 	mux.HandleFunc("POST /api/chat/messages/{id}/reactions", a.handleToggleReaction)
+	mux.HandleFunc("GET /api/chat/messages/{id}/readers", a.handleChatReaders)
 	mux.HandleFunc("POST /api/chat/rooms/{id}/thread-status", a.handleSetThreadStatus)
 	mux.HandleFunc("GET /api/handouts", a.handleHandouts)
 	mux.HandleFunc("POST /api/handouts", a.handlePostHandout)
