@@ -353,6 +353,13 @@ type ChatMessage struct {
 	SenderRole string `json:"sender_role"`
 	// 既読は人数で示す。保護者側には表示しない（基本設計書 5-5）
 	ReadCount int `json:"read_count"`
+	/*
+	 * 保護者の既読 n／m 名（職員にだけ返す。保護者側には返さない）。保護者が参加するチャンネルで、職員が送ったメッセージについて返す。
+	 * GuardianTotal は、いまそのメッセージを読める有効な保護者アカウントの数。GuardianReadCount はそのうち既読の行がある人の数。
+	 * 職員の既読は数えない（詳細設計書「チャット」(4-14 (2))、基本設計書「既読確認」(4-7)。api_chat_readers.go の chatReadersOf）
+	 */
+	GuardianReadCount *int `json:"guardian_read_count,omitempty"`
+	GuardianTotal     *int `json:"guardian_total,omitempty"`
 	// リアクションの集計。種別ごとの人数と、自分が付けているか
 	Reactions []reactionSummary `json:"reactions"`
 }
@@ -362,6 +369,11 @@ type reactionSummary struct {
 	ReactionType string `json:"reaction_type"`
 	Count        int    `json:"count"`
 	Mine         bool   `json:"mine"`
+	/*
+	 * その種別を付けた保護者の家庭の園児名。職員の応答にだけ入れる（保護者には数だけを返す）。家庭は重複させず、
+	 * 職員のリアクションは数えない。クラスで絞らない（詳細設計書「チャット」(4-14 (2))。api_chat_readers.go の reactedFamilies）
+	 */
+	ReactedFamilies *[]string `json:"reacted_families,omitempty"`
 }
 
 /*
@@ -372,7 +384,7 @@ reactionTypes はリアクションの種別。
 */
 var reactionTypes = []string{"1", "2", "3", "4"}
 
-func (a *app) reactionsOf(messageID, accountID int64) []reactionSummary {
+func (a *app) reactionsOf(messageID, accountID int64, families map[int64][]chatFamily, staffView bool) []reactionSummary {
 	out := []reactionSummary{}
 	rows, err := a.db.Query(`SELECT reaction_type, COUNT(*), SUM(CASE WHEN account_id = ? THEN 1 ELSE 0 END)
 		FROM t_chat_reaction WHERE chat_message_id = ? GROUP BY reaction_type ORDER BY reaction_type`,
@@ -391,6 +403,14 @@ func (a *app) reactionsOf(messageID, accountID int64) []reactionSummary {
 			out = append(out, x)
 		}
 	}
+	rows.Close()
+	// 職員にだけ、どの家庭が反応したかを添える（カーソルを閉じたあとに問い合わせる）
+	if staffView {
+		for i := range out {
+			names := a.reactedFamilies(messageID, out[i].ReactionType, families)
+			out[i].ReactedFamilies = &names
+		}
+	}
 	return out
 }
 
@@ -406,12 +426,12 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 既読の人数に数える人は、チャンネルの種別で決まる（readCountRoles）。読めなければ数え方を決められない
-	var roomType string
-	if err := a.db.QueryRow(`SELECT room_type FROM m_chat_room WHERE chat_room_id = ?`, roomID).
-		Scan(&roomType); err != nil {
+	scope, found := a.chatRoomScopeOf(roomID)
+	if !found {
 		writeErr(w, http.StatusInternalServerError, "メッセージを取得できませんでした")
 		return
 	}
+	roomType := scope.roomType
 
 	// 外れた職員には、外れたあとの投稿を返さない（GitHub Issue #161）。送信者のロールも一緒に引く
 	q := `SELECT m.chat_message_id, m.chat_room_id, m.sender_account_id, m.body,
@@ -453,6 +473,16 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 
 	// 送信者名と既読の数え上げはカーソルを閉じたあとに行う
 	readers := readCountRoles(roomType)
+	// 保護者の既読 n／m 名と、反応した家庭は、保護者が参加するチャンネルの職員の画面にだけ添える。
+	// 部屋ごとに1回だけ、読める保護者と家庭の対応を引く（メッセージごとには引かない）
+	var (
+		guardians []int64
+		families  map[int64][]chatFamily
+	)
+	if u.isStaff() && scope.hasGuardians() {
+		guardians = a.chatGuardianMembers(roomID)
+		families = a.guardianFamilies(scope)
+	}
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].SenderAccountID)
 		// 既読は保護者側には表示しない。そもそも返さない（基本設計書 5-5）
@@ -462,8 +492,14 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 				WHERE r.chat_message_id = ? AND ac.role IN (`+readers+`)`,
 				out[i].ChatMessageID).Scan(&n)
 			out[i].ReadCount = n
+			// 職員が送った、まだ取り消していないメッセージに「保護者の既読 n／m 名」を添える（送った本人に限らない）
+			if scope.hasGuardians() && !out[i].IsDeleted && out[i].SenderRole != roleGuardian {
+				read, total := a.guardianReadOf(scope, guardians, out[i].ChatMessageID, "")
+				readN, totalN := len(read), total
+				out[i].GuardianReadCount, out[i].GuardianTotal = &readN, &totalN
+			}
 		}
-		out[i].Reactions = a.reactionsOf(out[i].ChatMessageID, u.AccountID)
+		out[i].Reactions = a.reactionsOf(out[i].ChatMessageID, u.AccountID, families, u.isStaff())
 	}
 	writeJSON(w, http.StatusOK, out)
 }

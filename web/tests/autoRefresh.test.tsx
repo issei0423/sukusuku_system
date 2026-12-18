@@ -259,7 +259,7 @@ describe('保育士と保護者の画面を並べたとき', () => {
     expect(document.querySelector('.channel.current')?.textContent).toContain('未対応');
   });
 
-  it('チャット（職員）：保護者が読むと、自分のメッセージの既読の人数が増える', async () => {
+  it('チャット（職員）：保護者が読むと、メッセージの「保護者の既読 n／m 名」の n が増える', async () => {
     open(`/staff/chat?room=${personalRoom}`, teacher);
     await settled();
     const box = await screen.findByPlaceholderText('メッセージを入力');
@@ -268,11 +268,11 @@ describe('保育士と保護者の画面を並べたとき', () => {
     // 書きかけの入力欄も同じ文字を持つため、吹き出しに絞って探す
     const mine = await screen.findByText('承知しました。お大事になさってください。', { selector: '.bubble' });
     const row = mine.closest('.msg')!;
-    await waitFor(() => expect(row.querySelector('.read')?.textContent).toBe('既読 0'));
+    await waitFor(() => expect(row.querySelector('.read')?.textContent).toBe('保護者の既読 0／1 名'));
 
     await api.markRead(guardian, personalRoom);
     await tickRefresh();
-    await waitFor(() => expect(row.querySelector('.read')?.textContent).toBe('既読 1'));
+    await waitFor(() => expect(row.querySelector('.read')?.textContent).toBe('保護者の既読 1／1 名'));
   });
 
   it('チャット（保護者）：園からの返信が、入力中の文字を消さずに表れる', async () => {

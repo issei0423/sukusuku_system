@@ -549,6 +549,9 @@ const apiChatNap = {
    * 1件ずつ問い合わせると往復が増えるため、メッセージの取得にまとめている。
    */
   readCount: async (_messageId: number) => 0,
+  // いま読んでいる家庭の数と保護者の人数（取り消し・削除の確認用。職員だけ。詳細設計書「チャット」(4-14 (7))）
+  chatReaders: (_u: SessionUser, messageId: number) =>
+    get<{ family_count: number; guardian_count: number }>(`/api/chat/messages/${messageId}/readers`),
 
   /* ---- 午睡チェック ---- */
   // 第3引数はモック実装（mock.ts）が権限の判定に使う。サーバはセッションから利用者を引く

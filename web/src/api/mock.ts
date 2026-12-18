@@ -1759,8 +1759,29 @@ export const chatApi = {
         sender_role: findAccount(m.sender_account_id)?.role,
         // 既読の人数は職員にだけ添える。保護者側には表示しないため、そもそも返さない（基本設計書 5-5。api_chat.go と同じ）
         ...(isStaff ? { read_count: readCountOf(m.chat_message_id, roomType) } : {}),
-        reactions: reactionSummary(m.chat_message_id, user.account_id),
+        // 保護者の既読 n／m 名は、保護者が参加するチャンネルの、職員が送ったメッセージについて、職員にだけ添える
+        // （server/api_chat.go の handleChatMessages と同じ）
+        ...(isStaff && ['1', '2', '4'].includes(roomType) && !m.is_deleted && findAccount(m.sender_account_id)?.role !== '3'
+          ? guardianReadOf(m) : {}),
+        reactions: reactionSummary(m.chat_message_id, user.account_id, isStaff ? roomId : undefined),
       })));
+  },
+
+  /**
+   * いま読んでいる家庭の数と保護者の人数（取り消し・削除の確認用。詳細設計書「チャット」(4-14 (7))）。
+   * 職員で、そのチャンネルを読める人だけ。保護者は 403。クラスで絞らない。氏名・電話番号は返さない
+   */
+  async chatReaders(user: SessionUser, messageId: number): Promise<{ family_count: number; guardian_count: number }> {
+    if (user.role === '3') return fail('職員のみが行えます');
+    const m = db.chatMessages.find((x) => x.chat_message_id === messageId);
+    if (!m) return fail('メッセージが見つかりません');
+    const member = db.chatMembers.find((x) => x.chat_room_id === m.chat_room_id && x.account_id === user.account_id);
+    const roomType = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)?.room_type ?? '';
+    const adminReads = !member && user.role === '1' && ADMIN_READ_ONLY_ROOM_TYPES.includes(roomType);
+    if (!member && !adminReads) return fail('このチャンネルを参照する権限がありません');
+    // 外れた職員には、外れたあとの投稿は見えない。見つからないときと同じ応答にする
+    if (hiddenAfterLeft(user, m)) return fail('メッセージが見つかりません');
+    return ok(chatReadersOf(m, m.is_deleted ? m.deleted_at ?? undefined : undefined));
   },
 
   /**
@@ -2026,9 +2047,14 @@ function readCountOf(messageId: number, roomType: string): number {
  */
 function hiddenBeforeJoined(user: SessionUser, m: ChatMessage): boolean {
   if (user.role !== '3') return false;
+  return hiddenBeforeJoinedFor(user.account_id, m);
+}
+
+/** hiddenBeforeJoined の、アカウントを指して引く形（その保護者がそのメッセージをいま読めるかを、読む人でなく数える側から問う） */
+function hiddenBeforeJoinedFor(accountId: number, m: ChatMessage): boolean {
   const room = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id);
   if (room?.room_type !== '4') return false;
-  const member = db.chatMembers.find((x) => x.chat_room_id === m.chat_room_id && x.account_id === user.account_id);
+  const member = db.chatMembers.find((x) => x.chat_room_id === m.chat_room_id && x.account_id === accountId);
   // 時刻は秒の単位で持つため、登録と同じ秒のメッセージは前か後かを区別できない。見せない側へ倒す
   // （基本設計書「メッセージの送受信」(4-7)「登録と同じ秒に送られた個人チャットのメッセージは、後から登録した保護者に見せない」。
   // GitHub Issue #102・#301）。見せる側へ倒すと、登録の直前に送られたものが読めてしまう
@@ -2040,7 +2066,7 @@ function hiddenBeforeJoined(user: SessionUser, m: ChatMessage): boolean {
     .filter((x) => x.chat_room_id === m.chat_room_id && findAccount(x.account_id)?.role === '3')
     .map((x) => ({ at: x.first_joined_at ?? x.joined_at, id: x.account_id }))
     .reduce<{ at: string; id: number } | null>((best, x) => !best || x.at < best.at || (x.at === best.at && x.id < best.id) ? x : best, null);
-  return !!member && first !== null && (member.joined_at > first.at || user.account_id !== first.id)
+  return !!member && first !== null && (member.joined_at > first.at || accountId !== first.id)
     && m.sent_at <= member.joined_at && m.sent_at >= first.at;
 }
 
@@ -2144,16 +2170,82 @@ function relationshipOf(accountId: number): string | null {
   return list.length > 0 ? list.join('・') : null;
 }
 
-/** メッセージに付いたリアクションを種別ごとに数える */
-function reactionSummary(messageId: number, accountId: number) {
+/**
+ * メッセージに付いたリアクションを種別ごとに数える。
+ * staffRoomId を渡すと（職員の応答）、反応した保護者の家庭の園児名 reacted_families を添える（server/api_chat_readers.go の reactedFamilies）
+ */
+function reactionSummary(messageId: number, accountId: number, staffRoomId?: number) {
   const rows = db.chatReactions.filter((r) => r.chat_message_id === messageId);
   return Object.keys(REACTION)
     .map((type) => ({
       reaction_type: type,
       count: rows.filter((r) => r.reaction_type === type).length,
       mine: rows.some((r) => r.reaction_type === type && r.account_id === accountId),
+      ...(staffRoomId !== undefined
+        ? { reacted_families: reactedFamilies(staffRoomId, rows.filter((r) => r.reaction_type === type).map((r) => r.account_id)) }
+        : {}),
     }))
     .filter((x) => x.count > 0);
+}
+
+/**
+ * 保護者アカウントごとの家庭（そのチャンネルに関わる園児で、紐づけが有効なもの）。個人チャットはその園児の1家庭、
+ * クラスグループはそのクラスの在籍園児、園チャットは在籍園児。クラスで絞らない（server/api_chat_readers.go の guardianFamilies）
+ */
+function familiesOfGuardian(roomId: number, accountId: number): { child_id: string; child_name: string }[] {
+  const room = db.chatRooms.find((r) => r.chat_room_id === roomId);
+  const guardian = db.guardians.find((g) => g.account_id === accountId);
+  if (!room || !guardian || !['1', '2', '4'].includes(room.room_type)) return [];
+  return db.guardianChildren
+    .filter((gc) => gc.guardian_id === guardian.guardian_id && gc.link_status === '1')
+    .map((gc) => db.children.find((c) => c.child_id === gc.child_id))
+    .filter((c): c is NonNullable<typeof c> => !!c && !c.is_deleted)
+    .filter((c) => room.room_type === '4'
+      ? c.child_id === room.child_id
+      : c.enrollment_status === '1'
+        && (room.room_type === '1' || db.classChildren.some((cc) => cc.class_id === room.class_id && cc.child_id === c.child_id)))
+    .sort((a, b) => a.child_name_kana.localeCompare(b.child_name_kana) || a.child_id.localeCompare(b.child_id));
+}
+
+/** そのメッセージにその種別のリアクションを付けた保護者の家庭の園児名。重複させず、職員のリアクションは数えない。園児の ID の順（Go と同じ） */
+function reactedFamilies(roomId: number, accountIds: number[]): string[] {
+  const picked = new Map<string, string>();
+  accountIds.filter((id) => findAccount(id)?.role === '3').forEach((id) => {
+    familiesOfGuardian(roomId, id).forEach((f) => { if (!picked.has(f.child_id)) picked.set(f.child_id, f.child_name); });
+  });
+  return [...picked.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, name]) => name);
+}
+
+/** そのメッセージをいま読める、参加している有効な保護者のアカウント ID（server/api_chat_readers.go の guardianReadOf の分母） */
+function readableGuardians(m: ChatMessage): number[] {
+  const room = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id);
+  return db.chatMembers
+    .filter((x) => x.chat_room_id === m.chat_room_id && x.left_at === null && isActiveGuardian(x.account_id))
+    .map((x) => x.account_id)
+    .filter((id) => room?.room_type !== '4' || !hiddenBeforeJoinedFor(id, m));
+}
+
+/** 保護者の既読 n／m 名（server/api_chat_readers.go の guardianReadOf）。職員の既読は数えない */
+function guardianReadOf(m: ChatMessage, until?: string): { guardian_read_count: number; guardian_total: number } {
+  const members = readableGuardians(m);
+  const read = members.filter((id) => db.chatReads.some((r) =>
+    r.chat_message_id === m.chat_message_id && r.account_id === id && (until === undefined || r.read_at <= until)));
+  return { guardian_read_count: read.length, guardian_total: members.length };
+}
+
+/**
+ * いま読んでいる家庭の数と保護者の人数（server/api_chat_readers.go の chatReadersOf）。
+ * 家庭は、読んだ保護者が属する家庭（紐づけが有効な園児）。同じ家庭の父母が両方読んでも1家庭。until があれば、その時刻までの既読で数える
+ */
+function chatReadersOf(m: ChatMessage, until?: string): { family_count: number; guardian_count: number } {
+  const room = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id);
+  if (!room || !['1', '2', '4'].includes(room.room_type)) return { family_count: 0, guardian_count: 0 };
+  const members = readableGuardians(m);
+  const read = members.filter((id) => db.chatReads.some((r) =>
+    r.chat_message_id === m.chat_message_id && r.account_id === id && (until === undefined || r.read_at <= until)));
+  const families = new Set<string>();
+  read.forEach((id) => familiesOfGuardian(room.chat_room_id, id).forEach((f) => families.add(f.child_id)));
+  return { family_count: families.size, guardian_count: read.length };
 }
 
 const chatApi2 = {
