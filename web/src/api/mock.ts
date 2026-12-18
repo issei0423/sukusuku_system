@@ -15,7 +15,7 @@ import * as db from './mockDb';
 import { SETTING_ORDER, SETTING_SPECS, settingOrderProblem } from './settingSpecs';
 import { DEFAULT_MILESTONE_MONTHS, parseMilestones, recommendedScheduleDate } from './devSchedule';
 import { CURRENT_TERMS_VERSION } from './mockDb';
-import type { AbnormalGuardianNoticeInput } from './shapes';
+import type { AbnormalGuardianNoticeInput, ChildGuardianRow } from './shapes';
 import { GUARDIAN_NOTICE_METHOD_ORDER, RESTORE_LINK_DAYS } from './codes';
 import type { ClassAdminRow, ClassSaveInput, DiaryTemplate, GuardianNoticeMethod, PhraseRecord } from './types';
 import type {
@@ -1042,6 +1042,28 @@ export const childApi = {
     if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
     if (!canSeeChild(user, childId)) return fail('この園児を参照する権限がありません');
     return ok(db.medicalHistories.filter((m) => m.child_id === childId));
+  },
+
+  /**
+   * 園児の保護者の一覧（園児情報の画面の保護者の区画。詳細設計書「保護者と連絡順（職員）」(4-16) (2)）。
+   * 職員だけ。一般は自クラスの園児だけ（canSeeChild。管理者は全園児）。終了・猶予中の紐づけも含め、並びは連絡順、保護者の ID。
+   * 連絡順が無い紐づけは 1（server/schema.sql の既定）。GET /api/children/{childID} は広げない。
+   * サーバ側は server/api_child.go の handleChildGuardians
+   */
+  async childGuardians(user: SessionUser, childId: string): Promise<ChildGuardianRow[]> {
+    if (user.role === '3') return fail(STAFF_ONLY_MESSAGE);
+    if (!canSeeChild(user, childId)) return fail('この園児を参照する権限がありません');
+    return ok(db.guardianChildren
+      .filter((gc) => gc.child_id === childId)
+      .map((gc) => {
+        const g = db.guardians.find((x) => x.guardian_id === gc.guardian_id)!;
+        return {
+          guardian_id: g.guardian_id, guardian_name: g.guardian_name, relationship: gc.relationship ?? '',
+          contact_order: gc.contact_order ?? 1, phone_number1: g.phone_number1, phone_number2: g.phone_number2,
+          link_status: gc.link_status,
+        };
+      })
+      .sort((a, b) => a.contact_order - b.contact_order || (a.guardian_id < b.guardian_id ? -1 : a.guardian_id > b.guardian_id ? 1 : 0)));
   },
 
   /**
@@ -4400,7 +4422,7 @@ const adminApi3 = {
     const guardianId = `G${String(db.guardians.length + 1).padStart(3, '0')}`;
     db.guardians.push({
       guardian_id: guardianId, account_id: accountId, guardian_name: input.guardian_name,
-      phone_number: null, created_at: now(), updated_at: now(),
+      phone_number1: null, phone_number2: null, created_at: now(), updated_at: now(),
     });
     db.guardianChildren.push({
       guardian_id: guardianId, child_id: c.child_id, relationship: input.relationship,

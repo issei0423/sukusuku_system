@@ -169,6 +169,60 @@ func (a *app) handleAllergiesOf(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.allergiesOf(childID))
 }
 
+// ChildGuardian は、園児情報の画面の保護者の区画の1行（終了の紐づけも含む）。
+// 電話番号は、移しで空の行が残る間は null のことがある（基本設計書「保護者（m_guardian）」(5-3)）
+type ChildGuardian struct {
+	GuardianID   string  `json:"guardian_id"`
+	GuardianName string  `json:"guardian_name"`
+	Relationship string  `json:"relationship"`
+	ContactOrder int     `json:"contact_order"`
+	PhoneNumber1 *string `json:"phone_number1"`
+	PhoneNumber2 *string `json:"phone_number2"`
+	LinkStatus   string  `json:"link_status"`
+}
+
+// handleChildGuardians は、園児の保護者の一覧を返す（園児情報の画面の保護者の区画。詳細設計書「保護者と連絡順（職員）」(4-16) (2)）。
+//
+//   - 職員だけ。一般は自クラスの園児だけ（緊急連絡先の参照範囲。canSeeChild）。管理者は全園児。それ以外は 403
+//   - 終了・猶予中の紐づけも含める（link_status で見分ける）。並びは contact_order、guardian_id
+//   - GET /api/children/{childID} は広げない（全ロールが通る経路で、保護者に電話番号を返さないため）
+//   - 操作ログには残さない（参照）
+func (a *app) handleChildGuardians(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.requireStaff(w, r)
+	if !ok {
+		return
+	}
+	childID := r.PathValue("childID")
+	if !a.canSeeChild(u, childID) {
+		writeForbidden(w, "この園児を参照する権限がありません")
+		return
+	}
+	rows, err := a.db.Query(`SELECT g.guardian_id, g.guardian_name, IFNULL(gc.relationship, ''), gc.contact_order,
+		g.phone_number1, g.phone_number2, gc.link_status
+		FROM t_guardian_child gc JOIN m_guardian g ON g.guardian_id = gc.guardian_id
+		WHERE gc.child_id = ?
+		ORDER BY gc.contact_order, g.guardian_id`, childID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "保護者を取得できませんでした")
+		return
+	}
+	defer rows.Close()
+	out := []ChildGuardian{}
+	for rows.Next() {
+		var (
+			x      ChildGuardian
+			p1, p2 sql.NullString
+		)
+		if rows.Scan(&x.GuardianID, &x.GuardianName, &x.Relationship, &x.ContactOrder, &p1, &p2, &x.LinkStatus) != nil {
+			continue
+		}
+		x.PhoneNumber1 = nullStr(p1)
+		x.PhoneNumber2 = nullStr(p2)
+		out = append(out, x)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (a *app) handleMedicalHistoriesOf(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.requireStaff(w, r)
 	if !ok {
