@@ -210,7 +210,7 @@ describe('日誌・チャット・管理画面の「送る」「保存する」�
 
   it('チャット（保護者）：送れたら入力欄へ、編集の「保存」は吹き出しへ移す', async () => {
     open('/guardian/chat', murata);
-    fireEvent.click((await screen.findByText('担任の先生とのやりとり', undefined, { timeout: 3000 })).closest('button')!);
+    fireEvent.click((await screen.findByText('西田 太郎の園とのやりとり', undefined, { timeout: 3000 })).closest('button')!);
     const input = await screen.findByRole('textbox', { name: 'メッセージを入力' }, { timeout: 3000 }) as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'G1 あしたは9時に登園します。' } });
     const send = screen.getByRole('button', { name: '送信' }) as HTMLButtonElement;
