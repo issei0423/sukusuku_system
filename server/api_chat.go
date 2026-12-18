@@ -417,6 +417,12 @@ type ChatMessage struct {
 	QuoteDeleted         bool    `json:"quote_deleted"`
 	// リアクションの集計。種別ごとの人数と、自分が付けているか
 	Reactions []reactionSummary `json:"reactions"`
+	/*
+	 * 掲載の知らせ（source_type = '4'）の配布物の種類（t_handout.handout_type）。知らせのカードに「種類と題名」を出すため
+	 * （図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目19）。ほかのメッセージには入れない。
+	 * 【仮置き】この項目は設計の項目に無い（web/仮置き値.md）
+	 */
+	HandoutType *string `json:"handout_type,omitempty"`
 }
 
 // reactionSummary はメッセージに付いたリアクションの集計（t_chat_reaction から導く）
@@ -555,6 +561,13 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].SenderAccountID)
+		// 掲載の知らせには、配布物の種類を添える（取り消した知らせには出さない。痕跡だけにするため）
+		if out[i].SourceType == "4" && out[i].SourceID != nil && !out[i].IsDeleted {
+			var ht string
+			if a.db.QueryRow(`SELECT handout_type FROM t_handout WHERE handout_id = ?`, *out[i].SourceID).Scan(&ht) == nil {
+				out[i].HandoutType = &ht
+			}
+		}
 		if u.isStaff() && out[i].QuoteContactDate != nil && scope.roomType == "4" {
 			can := a.contactAccess(u, scope.childID).Read
 			out[i].QuoteContactReadable = &can
@@ -1474,12 +1487,17 @@ func (a *app) handleRetractedWithoutRecord(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	type row struct {
+		// 種類。'1' がチャット（連絡帳の取り消しを同じ一覧へ載せるときに '2'〜'4' を足す。詳細設計書「チャット」(4-14 (7))）
+		TargetType    string  `json:"target_type"`
 		ChatMessageID int64   `json:"chat_message_id"`
 		RoomName      string  `json:"room_name"`
 		SentAt        string  `json:"sent_at"`
 		DeletedAt     *string `json:"deleted_at"`
 		SenderName    string  `json:"sender_name"`
-		senderID      int64
+		// 取り消した（削除した）時刻までに読んでいた家庭の数と保護者の人数（システムが数える。図/画面詳細図 (4-4) 項目9）
+		ReadFamilyCount   int `json:"read_family_count"`
+		ReadGuardianCount int `json:"read_guardian_count"`
+		senderID          int64
 	}
 	out := []row{}
 	for rows.Next() {
@@ -1489,12 +1507,19 @@ func (a *app) handleRetractedWithoutRecord(w http.ResponseWriter, r *http.Reques
 		)
 		if rows.Scan(&x.ChatMessageID, &x.RoomName, &x.SentAt, &deletedAt, &x.senderID) == nil {
 			x.DeletedAt = nullStr(deletedAt)
+			x.TargetType = "1"
 			out = append(out, x)
 		}
 	}
 	rows.Close()
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].senderID)
+		// 削除した時刻までの既読で数える（取り消したあとに読まれた分は数えない。詳細設計書「チャット」(4-14 (7))）
+		until := ""
+		if out[i].DeletedAt != nil {
+			until = *out[i].DeletedAt
+		}
+		out[i].ReadFamilyCount, out[i].ReadGuardianCount = a.chatReadersOf(out[i].ChatMessageID, until)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

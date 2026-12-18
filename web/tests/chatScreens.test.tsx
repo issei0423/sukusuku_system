@@ -195,6 +195,8 @@ describe('取消は確かめてから行い、できなかったときは知ら�
 
     openMenu(rowOf('C1 明日の持ち物は水筒です。')!);
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    // いま読んでいる家庭の数が出てから確かめる（数えるまで「取り消す」は押せない。#454）
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('が読んでいます'));
     fireEvent.click(await screen.findByRole('button', { name: '取り消す' }));
     await waitFor(() => expect(isRetracted(sent.chat_message_id)).toBe(true));
   });
@@ -205,7 +207,7 @@ describe('取消は確かめてから行い、できなかったときは知ら�
     await settled();
     openMenu(await findRow('C2 別のタブで取り消すメッセージ'));
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
-    await screen.findByRole('dialog');
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('が読んでいます'));
     await api.retract(teacher, sent.chat_message_id);
     fireEvent.click(screen.getByRole('button', { name: '取り消す' }));
     await waitFor(() => expect(document.body.textContent).toContain('このメッセージはすでに取り消されています'));
@@ -234,7 +236,8 @@ describe('管理者は、他者の誤送信メッセージをチャット画面�
     expect(screen.queryByRole('button', { name: '取消' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '削除' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toMatch(/既読.*0/);
+    // いま読んでいる家庭の数をサーバが数えて示す（図/画面詳細図「共通のダイアログと部品」(1-3) (4) 項目2。#454）。以前の「既読（保護者）：0 名」から、設計の文に変えた
+    await waitFor(() => expect(dialog.textContent).toContain('いま保護者 0 家庭（0 名）が読んでいます。'));
     expect(dialog.textContent).toContain('誤送信対応');
     fireEvent.click(screen.getByRole('button', { name: '削除する' }));
     await waitFor(() => expect(isRetracted(sent.chat_message_id)).toBe(true));
