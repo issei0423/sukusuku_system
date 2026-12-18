@@ -351,8 +351,18 @@ type ChatMessage struct {
 	 * 職員と保護者に同じ氏名の人がいると、氏名だけでは誰の発言か分からない（GitHub Issue #141）
 	 */
 	SenderRole string `json:"sender_role"`
-	// 既読は人数で示す。保護者側には表示しない（基本設計書 5-5）
-	ReadCount int `json:"read_count"`
+	/*
+	 * 既読は人数で示す。保護者の応答には項目ごと入れない（基本設計書 5-5。詳細設計書「チャット」(4-14 (2))
+	 * 「保護者の応答には、既読の人数・誰が読んだか・確認した職員の名前を入れない」）。職員の応答には 0 のときも入れる
+	 */
+	ReadCount *int `json:"read_count,omitempty"`
+	/*
+	 * 「確認しました」の時刻（t_chat_message.confirmed_at）。全員に返す。取り消したメッセージには出さない
+	 * （詳細設計書「チャットの「確認しました」と引用」(3-8)・「チャット」(4-14 (2))）
+	 */
+	ConfirmedAt *string `json:"confirmed_at"`
+	// 「確認しました」を押した職員の名前。職員の応答にだけ入れる（保護者には confirmed_staff_id も返さない）
+	ConfirmedStaffName string `json:"confirmed_staff_name,omitempty"`
 	// リアクションの集計。種別ごとの人数と、自分が付けているか
 	Reactions []reactionSummary `json:"reactions"`
 }
@@ -416,7 +426,7 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	// 外れた職員には、外れたあとの投稿を返さない（GitHub Issue #161）。送信者のロールも一緒に引く
 	q := `SELECT m.chat_message_id, m.chat_room_id, m.sender_account_id, m.body,
 		m.source_type, m.source_id, m.sent_at, m.edited_at, m.is_deleted, m.deleted_at, m.deleted_account_id,
-		IFNULL(sa.role, '')
+		IFNULL(sa.role, ''), m.confirmed_staff_id, m.confirmed_at
 		FROM t_chat_message m LEFT JOIN m_account sa ON sa.account_id = m.sender_account_id
 		WHERE m.chat_room_id = ?` + afterLeftClause
 	args := []any{roomID, u.AccountID}
@@ -431,6 +441,7 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []ChatMessage{}
+	confirmedBy := []string{} // out と同じ並びの、確認した職員の ID（職員の応答にだけ名前へ直して入れる）
 	for rows.Next() {
 		var (
 			m         ChatMessage
@@ -438,15 +449,25 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 			editedAt  sql.NullString
 			deletedAt sql.NullString
 			delAcc    sql.NullInt64
+			confStaff sql.NullString
+			confAt    sql.NullString
 		)
 		if rows.Scan(&m.ChatMessageID, &m.ChatRoomID, &m.SenderAccountID, &m.Body,
-			&m.SourceType, &sourceID, &m.SentAt, &editedAt, &m.IsDeleted, &deletedAt, &delAcc, &m.SenderRole) != nil {
+			&m.SourceType, &sourceID, &m.SentAt, &editedAt, &m.IsDeleted, &deletedAt, &delAcc, &m.SenderRole,
+			&confStaff, &confAt) != nil {
 			continue
 		}
 		m.SourceID = nullInt(sourceID)
 		m.EditedAt = nullStr(editedAt)
 		m.DeletedAt = nullStr(deletedAt)
 		m.DeletedAccountID = nullInt(delAcc)
+		// 取り消したメッセージには、確認の列が残っていても出さない（詳細設計書 (3-8)）
+		if !m.IsDeleted {
+			m.ConfirmedAt = nullStr(confAt)
+			confirmedBy = append(confirmedBy, confStaff.String)
+		} else {
+			confirmedBy = append(confirmedBy, "")
+		}
 		out = append(out, m)
 	}
 	rows.Close()
@@ -455,13 +476,17 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	readers := readCountRoles(roomType)
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].SenderAccountID)
+		// 確認した職員の名前は職員にだけ返す（保護者の応答には入れない）
+		if u.isStaff() && confirmedBy[i] != "" && out[i].ConfirmedAt != nil {
+			out[i].ConfirmedStaffName = a.staffName(confirmedBy[i])
+		}
 		// 既読は保護者側には表示しない。そもそも返さない（基本設計書 5-5）
 		if u.isStaff() {
 			var n int
 			a.db.QueryRow(`SELECT COUNT(*) FROM t_chat_read r JOIN m_account ac ON ac.account_id = r.account_id
 				WHERE r.chat_message_id = ? AND ac.role IN (`+readers+`)`,
 				out[i].ChatMessageID).Scan(&n)
-			out[i].ReadCount = n
+			out[i].ReadCount = &n
 		}
 		out[i].Reactions = a.reactionsOf(out[i].ChatMessageID, u.AccountID)
 	}
