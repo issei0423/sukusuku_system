@@ -430,6 +430,12 @@ export default function GuardianChatScreen() {
                         disabled={!draft.trim() || [...draft].length > 1000}>保存</button>
                     </div>
                   </>
+                ) : m.source_type === '4' ? (
+                  /* 掲載の知らせはカード（リンク）。種類と題名のどちらを押しても配布物一覧画面（保護者）へ移る（図/画面詳細図 (4-2) 項目19） */
+                  <Link className="notice-card" to="/guardian/handouts">
+                    {m.handout_type && <Tag label={HANDOUT_TYPE[m.handout_type] ?? 'その他'} />}
+                    {' '}{m.body}
+                  </Link>
                 ) : (
                   m.body
                 )}
@@ -440,11 +446,7 @@ export default function GuardianChatScreen() {
                   （詳細設計書「日誌の画面（作り直し）」(2-13 (1))。以前の知らせは取り消し済みにしてある）
                 */}
                 {m.source_type === '4' && (
-                  <>
-                    {/* 知らせに配布物の種類を添える（図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目19「種類と題名」） */}
-                    {m.handout_type && <Tag label={HANDOUT_TYPE[m.handout_type] ?? 'その他'} />}
-                    <Link className="shared-card" to="/guardian/handouts">園からの配布物を開く</Link>
-                  </>
+                  <Link className="shared-card" to="/guardian/handouts">園からの配布物を開く</Link>
                 )}
               </div>
               {/* 職員が「確認しました」を付けたら、押した職員の名前は出さずに時刻だけ（詳細設計書「チャット画面（職員・保護者）」(2-9 (6))） */}
