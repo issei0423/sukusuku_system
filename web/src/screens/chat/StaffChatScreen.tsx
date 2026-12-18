@@ -23,6 +23,7 @@ import type { ChatMessage } from '../../api/types';
 import type { NameMatch } from '../../api/shapes';
 import NameCheckDialog from '../../components/NameCheckDialog';
 import IncomingLog from './IncomingLog';
+import QuoteChip, { QUOTE_RETRACTED_TEXT } from './QuoteChip';
 import ConfirmedLabel from './ConfirmedLabel';
 import { useIncomingMessages } from './useIncomingMessages';
 import { matchesRoomQuery } from './roomSearch';
@@ -157,6 +158,28 @@ export default function StaffChatScreen() {
     setError(null);
     setMenuId(null);
   };
+
+  /*
+   * 引用（園にたずねる）を押して、元のチャンネルのそのメッセージへ移る（同じ画面の中でチャンネルを切り替え、そのメッセージまで送る）。
+   * メッセージが出そろってから送る（開き直したチャンネルは、いちばん下から見せる動きのあとで）
+   * （詳細設計書「チャット画面（職員・保護者）」(2-9 (4))）
+   */
+  const [jumpTo, setJumpTo] = useState<number | null>(null);
+  const openQuoted = (quoteRoomId: number, messageId: number) => {
+    if (quoteRoomId !== roomId) selectRoom(quoteRoomId);
+    setJumpTo(messageId);
+  };
+  useEffect(() => {
+    if (jumpTo === null || !messages.data || messages.loading) return;
+    if (!messages.data.some((m) => m.chat_message_id === jumpTo)) {
+      if (shownRoom !== null && shownRoom === roomId) setJumpTo(null);
+      return;
+    }
+    if (shownRoom !== roomId) return;
+    const row = scrollRef.current?.querySelector<HTMLElement>(`[data-message-row="${jumpTo}"]`);
+    row?.scrollIntoView?.({ block: 'center' });
+    setJumpTo(null);
+  }, [jumpTo, messages.data, messages.loading, shownRoom, roomId]);
 
   /*
    * 送れると欄が空になって「送信」が押せなくなり、押したボタンからフォーカスが外れて body に落ちる。
@@ -379,6 +402,8 @@ export default function StaffChatScreen() {
                 onMenu={(open) => setMenuId((cur) => (open ? m.chat_message_id : cur === m.chat_message_id ? null : cur))}
                 onReact={(type) => react(m.chat_message_id, type)}
                 onRetract={() => setRetracting(m)}
+                canOpenRoom={(id) => !!rooms.data?.some((r) => r.room.chat_room_id === id)}
+                onOpenQuote={openQuoted}
                 onEdit={async (body, acknowledged) => { await api.edit(user!, m.chat_message_id, body, acknowledged); messages.refresh(); }} />
             ))}
           </div>
@@ -508,7 +533,7 @@ function RetractDialog({ message, mine, isAdmin, guardianRoom, busy, onConfirm, 
 }
 
 /** 1件のメッセージ。既読は人数で示す（画面詳細図 4-1） */
-function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, canConfirm, onConfirm, onRetract, onEdit, onReact, menuOpen, onMenu, bindPress }: {
+function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, canConfirm, onConfirm, onRetract, onEdit, onReact, menuOpen, onMenu, bindPress, canOpenRoom, onOpenQuote }: {
   message: ChatMessage; mine: boolean; canEdit: boolean;
   /** 管理者が他者のメッセージを削除できるか（誤送信への対応。基本設計書「誤送信への対応」(4-6)） */
   canDelete: boolean;
@@ -523,6 +548,10 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, can
    */
   canConfirm: boolean; onConfirm: () => void;
   onRetract: () => void; onEdit: (body: string, acknowledged?: string[]) => Promise<void>; onReact: (reactionType: string) => void;
+  /** 引用の元のチャンネルが、いまの一覧にあるか（あれば引用を押して移れる） */
+  canOpenRoom: (roomId: number) => boolean;
+  /** 引用を押して、元のチャンネルのそのメッセージへ移る */
+  onOpenQuote: (roomId: number, messageId: number) => void;
   menuOpen: boolean; onMenu: (open: boolean) => void;
   /** 右クリック・長押しで一覧を開く扱い（secondaryAction.ts）。画面に1つ置いたものを受け取る */
   bindPress: (open: (el: HTMLElement, at?: MenuAt) => void) => SecondaryActionHandlers;
@@ -641,7 +670,7 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, can
   if (message.is_deleted) {
     // ほかのメッセージと同じく日付まで出す。日をまたぐといつのものか分からないため（GitHub Issue #141 の 5）
     return (
-      <div className={`msg${mine ? ' mine' : ''}`}>
+      <div className={`msg${mine ? ' mine' : ''}`} data-message-row={message.chat_message_id}>
         <div className="meta">{sender}{roleMark} {formatMD(message.sent_at.slice(0, 10))} {formatHM(message.sent_at)}</div>
         <div className="bubble retracted">このメッセージは取り消されました</div>
       </div>
@@ -649,11 +678,22 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, can
   }
 
   return (
-    <div className={`msg${mine ? ' mine' : ''}`}>
+    <div className={`msg${mine ? ' mine' : ''}`} data-message-row={message.chat_message_id}>
       <div className="meta">
         {sender}{roleMark} {formatMD(message.sent_at.slice(0, 10))} {formatHM(message.sent_at)}
         {message.edited_at && <span className="weak">（編集済み）</span>}
       </div>
+      {/*
+        引用（園にたずねる）。「〇〇（チャンネル名）のお知らせについて」と元の本文の冒頭（取り消されていれば「取り消されたメッセージ」）。
+        押すと元のチャンネルのそのメッセージへ移る。元のチャンネルを読めない職員には、冒頭を出さず「園からのお知らせについて」だけ
+        （詳細設計書「チャット画面（職員・保護者）」(2-9 (4))）
+      */}
+      {message.quote_message_id != null && (
+        <QuoteChip label={message.quote_room_name ? `${message.quote_room_name}のお知らせについて` : '園からのお知らせについて'}
+          text={message.quote_deleted ? QUOTE_RETRACTED_TEXT : message.quote_excerpt ?? null}
+          onOpen={message.quote_room_id != null && canOpenRoom(message.quote_room_id)
+            ? () => onOpenQuote(message.quote_room_id!, message.quote_message_id!) : undefined} />
+      )}
       <div ref={bubbleRef} className={`bubble${editing || readOnly ? '' : ' has-menu'}`}
         aria-describedby={editing || readOnly ? undefined : 'staff-message-hint'}
         aria-controls={menuOpen ? `message-actions-${message.chat_message_id}` : undefined}

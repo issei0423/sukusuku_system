@@ -156,6 +156,28 @@ export interface ChatRoomView {
    * （図/画面詳細図.md「グループ編成画面」(4-3) No.8、基本設計書「チャット」(5-5)。GitHub Issue #161）
    */
   left: boolean;
+  /**
+   * 「この連絡について園にたずねる」で開ける個人チャット。保護者の、園チャット・クラスグループにだけ返る。
+   * 園チャットは紐づけが有効な自児の全員、クラスグループはそのクラスに在籍する自児。年上の子から。空（無し）のときはボタンを出さない
+   * （詳細設計書「チャット」(4-14 (1))、決めたこと D-36。server/api_chat_quote.go の askRoomsOf）
+   */
+  ask_rooms?: AskRoom[];
+}
+
+/**
+ * メッセージを送るときに付ける引用（園にたずねる）。保護者が個人チャットへ送るときだけ。
+ * いまは閲覧のみの場のお知らせ（quote_message_id）だけ。連絡帳の引用（quote_contact_date）は、ここへ足す
+ * （詳細設計書「チャット」(4-14 (3))「2つの引用を同時に付けない」）
+ */
+export interface ChatQuote {
+  quote_message_id: number;
+}
+
+/** 「この連絡について園にたずねる」で開ける個人チャット（園児単位） */
+export interface AskRoom {
+  chat_room_id: number;
+  child_id: string;
+  child_name: string;
 }
 
 export interface MisdeliveryRow {

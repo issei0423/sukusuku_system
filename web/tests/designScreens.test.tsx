@@ -162,8 +162,13 @@ describe('強制のパスワード変更・規約への同意の経路（GitHub 
   });
 });
 
-describe('保護者のクラスのチャンネルに「園からのお知らせ」の文言を出さない（GitHub Issue #178 の 5）', () => {
-  it('園からのお知らせには設計の文言、クラスのチャンネルにはクラスのお知らせである旨を出す', async () => {
+/*
+ * 閲覧のみの場の案内は、園チャットもクラスグループも設計の同じ文
+ * 典拠：基本設計書「メッセージ一覧」(4-12)、詳細設計書「チャット画面（職員・保護者）」(2-9 (6))、図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目15。
+ * 以前（GitHub Issue #178 の 5）は、クラスのチャンネルだけ別の仮置きの文にしていた。設計が両方を同じ文と定めているので、そろえた（GitHub Issue #454）
+ */
+describe('保護者の閲覧のみの場（園チャット・クラスグループ）の案内は、設計の同じ文', () => {
+  it('園からのお知らせにも、クラスのチャンネルにも、設計の文を出す', async () => {
     open('/guardian/chat', guardian);
     await settled();
     const roomButton = (label: string) => waitFor(() => {
@@ -172,16 +177,17 @@ describe('保護者のクラスのチャンネルに「園からのお知らせ�
       expect(b).toBeTruthy();
       return b!;
     }, { timeout: 3000 });
+    const notice = 'こちらは園からのお知らせです。返信はできません。このお知らせについては「この連絡について園にたずねる」からお送りください。';
 
     fireEvent.click(await roomButton('さくら組'));
     await settled();
-    expect(document.body.textContent).not.toContain('こちらは園からのお知らせです。');
-    expect(document.body.textContent).toContain('こちらはクラスのお知らせです。返信はできません。');
+    expect(document.body.textContent).toContain(notice);
+    expect(document.body.textContent).not.toContain('こちらはクラスのお知らせです。');
 
     fireEvent.click(screen.getByRole('button', { name: 'もどる' }));
     fireEvent.click(await roomButton('園からのお知らせ'));
     await settled();
-    expect(document.body.textContent).toContain('こちらは園からのお知らせです。返信はできません。');
+    expect(document.body.textContent).toContain(notice);
   });
 });
 

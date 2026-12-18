@@ -56,7 +56,7 @@ import type {
   DevDraftView, DevEntry, DevSaved, DevDelivery,
   ContactHome, ContactHomeInput, ContactPage, ContactMonth, ContactMonthDay, ContactClassView, ContactClassRow, ContactEvent, ContactClass, ContactFacility,
   NapSleep, NapExclusion, HomeState, GuardianToday, TodayItem, MealAmount,
-  GrowthRecord, GrowthMeasurement, GrowthEntry,
+  GrowthRecord, GrowthMeasurement, GrowthEntry, ChatQuote, AskRoom,
 } from './shapes';
 import { MSG, TEXT, MEAL_AMOUNT_TEXT, MEAL_KIND_TEXT, otherNamesMessage, otherNamesFamiliesNote, aiTextTooLong } from '../messages';
 import type {
@@ -1727,7 +1727,9 @@ export const chatApi = {
 	  const guardianRegisteredCount = db.chatMembers.filter((x) => x.chat_room_id === room.chat_room_id
 	    && x.left_at === null && findAccount(x.account_id)?.role === '3').length;
 
-      return { room, unread, canPost, guardianCount, guardianRegisteredCount, left };
+      // 保護者には、閲覧のみの場から「園にたずねる」で開ける個人チャットを添える（server/api_chat.go の handleChatRooms と同じ。空のときは付けない）
+      const askRooms = user.role === '3' && !left ? askRoomsOf(user, room) : [];
+      return { room, unread, canPost, guardianCount, guardianRegisteredCount, left, ...(askRooms.length > 0 ? { ask_rooms: askRooms } : {}) };
     });
 
     const order: Record<string, number> = { '1': 0, '5': 1, '2': 2, '3': 3, '4': 4 };
@@ -1768,6 +1770,8 @@ export const chatApi = {
         // （server/api_chat.go の handleChatMessages と同じ）
         ...(isStaff && ['1', '2', '4'].includes(roomType) && !m.is_deleted && findAccount(m.sender_account_id)?.role !== '3'
           ? guardianReadOf(m) : {}),
+        // 引用したお知らせの冒頭などは、読む人がいま元を読めるときだけ添える（server/api_chat.go の handleChatMessages と同じ）
+        ...(m.quote_message_id ? quoteOf(user, m.quote_message_id) : {}),
         reactions: reactionSummary(m.chat_message_id, user.account_id, isStaff ? roomId : undefined),
       })));
   },
@@ -1870,7 +1874,7 @@ export const chatApi = {
     return ok(undefined);
   },
 
-  async send(user: SessionUser, roomId: number, body: string, acknowledgedNames?: string[]): Promise<ChatMessage> {
+  async send(user: SessionUser, roomId: number, body: string, acknowledgedNames?: string[], quote?: ChatQuote): Promise<ChatMessage> {
     const rooms = await chatApi.rooms(user);
     const view = rooms.find((r) => r.room.chat_room_id === roomId);
     if (!view) return fail('このチャンネルを参照する権限がありません');
@@ -1884,6 +1888,13 @@ export const chatApi = {
     // 編集と同じ上限（基本設計書「入力項目の制約値」(4-9)）。符号位置で数える（詳細設計書「検査の共通の規則」(4-1 (5))）
     if (tooLong(body, 1000)) return fail('本文は1,000文字以内で入力してください。');
     if (!view.canPost) return fail('このチャンネルへは投稿できません');
+    // 引用は、保護者が個人チャットへ送るときだけ。引用先は、送る保護者がいま読める園チャット・クラスグループのお知らせで、
+    // 送り先がそのチャンネルの ask_rooms に入っていること（server/api_chat.go の handleSendMessage。詳細設計書「チャット」(4-14 (3))）
+    if (quote) {
+      if (user.role !== '3' || view.room.room_type !== '4') return fail(MSG.badRequest);
+      const quoteError = quoteMessageError(user, roomId, quote.quote_message_id);
+      if (quoteError) return fail(quoteError);
+    }
     // 保護者が参加するチャンネルへ職員が送るときは、他児の名前の注意を通す（server/api_chat.go の writeChatOtherNames。GitHub Issue #299）
     const names = chatOtherNames(user, view.room, body, acknowledgedNames);
     if (names) return failOtherNames(names);
@@ -1892,6 +1903,7 @@ export const chatApi = {
       chat_message_id: nextId(), chat_room_id: roomId, sender_account_id: user.account_id,
       body, source_type: '1', source_id: null, sent_at: now(),
       edited_at: null, is_deleted: false, deleted_at: null, deleted_account_id: null,
+      ...(quote ? { quote_message_id: quote.quote_message_id } : {}),
     };
     db.chatMessages.push(msg);
     // 保護者から新しく受信した個人チャットは、自動で未対応へ戻す（要件定義書「チャットツール」(4-3)）
@@ -2018,6 +2030,61 @@ export const chatApi = {
       }));
   },
 };
+
+/** 引用に添える元の本文の長さ（先頭の文字数。server/api_chat_quote.go の quoteExcerptRunes。詳細設計書「チャット」(4-14 (2))） */
+const QUOTE_EXCERPT_CHARS = 40;
+
+/*
+ * 保護者が、その閲覧のみの場（園チャット・クラスグループ）から「この連絡について園にたずねる」で開ける個人チャット
+ * （server/api_chat_quote.go の askRoomsOf。詳細設計書「チャット」(4-14 (1))、決めたこと D-36）。
+ * 園チャットは紐づけが有効な自児の全員、クラスグループはそのクラスに在籍する自児。年上の子から。
+ * 個人チャットに参加していない（外れた）ものは入れない
+ */
+function askRoomsOf(user: SessionUser, room: ChatRoomWithChild): AskRoom[] {
+  if (user.role !== '3' || !user.guardian_id || (room.room_type !== '1' && room.room_type !== '2')) return [];
+  if (room.room_type === '2' && room.class_id === null) return [];
+  const found: (AskRoom & { birth: string })[] = [];
+  for (const link of db.guardianChildren.filter((g) => g.guardian_id === user.guardian_id && g.link_status === '1')) {
+    const child = db.children.find((c) => c.child_id === link.child_id && !c.is_deleted);
+    if (!child) continue;
+    if (room.room_type === '2' && !db.classChildren.some((cc) => cc.class_id === room.class_id && cc.child_id === child.child_id)) continue;
+    const personal = db.chatRooms.find((r) => r.room_type === '4' && r.child_id === child.child_id);
+    if (!personal || !isParticipant(user, personal.chat_room_id)) continue;
+    found.push({ chat_room_id: personal.chat_room_id, child_id: child.child_id, child_name: child.child_name, birth: child.birth_date });
+  }
+  found.sort((a, b) => a.birth.localeCompare(b.birth) || a.child_id.localeCompare(b.child_id));
+  return found.map(({ birth: _birth, ...x }) => x);
+}
+
+/*
+ * 保護者が個人チャット（toRoomId）へ送るときの、引用するお知らせ（quoteId）の検査。誤りの文言を返す（誤りが無ければ null）
+ * （server/api_chat_quote.go の quoteMessageError）。メッセージがあり、園チャットかクラスグループのもので、保護者がいま読める／
+ * 送り先がそのチャンネルの ask_rooms に入っている／元が取り消されていない（取り消されていれば別の文言）
+ */
+function quoteMessageError(user: SessionUser, toRoomId: number, quoteId: number): string | null {
+  const src = db.chatMessages.find((m) => m.chat_message_id === quoteId);
+  const room = src ? db.chatRooms.find((r) => r.chat_room_id === src.chat_room_id) : undefined;
+  if (!src || !room || (room.room_type !== '1' && room.room_type !== '2')
+    || !isRoomMember(user, room.chat_room_id) || hiddenAfterLeft(user, src) || hiddenBeforeJoined(user, src)) return MSG.quoteUnreadable;
+  if (!askRoomsOf(user, room).some((x) => x.chat_room_id === toRoomId)) return MSG.quoteUnreadable;
+  return src.is_deleted ? MSG.quoteRetracted : null;
+}
+
+/*
+ * 読む人 user に見せる、引用したお知らせの表示（server/api_chat_quote.go の quoteOf）。
+ * 元の冒頭・チャンネル名・チャンネルの ID は、読む人がいま元のメッセージを読めるときだけ。元が取り消されていれば quote_deleted が真で冒頭は入れない。
+ * 読めないときは、取り消されたかどうかも含めて何も添えない
+ */
+function quoteOf(user: SessionUser, quoteId: number): Partial<ChatMessage> {
+  const src = db.chatMessages.find((m) => m.chat_message_id === quoteId);
+  const room = src ? db.chatRooms.find((r) => r.chat_room_id === src.chat_room_id) : undefined;
+  if (!src || !room || !canReadRoom(user, room.chat_room_id) || hiddenAfterLeft(user, src) || hiddenBeforeJoined(user, src)) return {};
+  return {
+    quote_room_name: room.room_name,
+    quote_room_id: room.chat_room_id,
+    ...(src.is_deleted ? { quote_deleted: true } : { quote_excerpt: [...src.body].slice(0, QUOTE_EXCERPT_CHARS).join('') }),
+  };
+}
 
 /** 猶予期間中の保護者が書こうとしたときの知らせ（server/api_chat.go の msgChatGraceReadOnly。基本設計書「メッセージ一覧」(4-12)） */
 const MSG_CHAT_GRACE_READ_ONLY = '卒園・退園したお子さまのやりとりは、読むことだけができます。';
