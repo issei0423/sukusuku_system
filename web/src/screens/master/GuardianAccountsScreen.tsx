@@ -96,7 +96,10 @@ export default function GuardianAccountsScreen() {
                 <tr key={r.guardian.guardian_id}>
                   <td className="nowrap">{r.guardian.guardian_name}</td>
                   <td className="nowrap muted">{r.account.email}</td>
-                  <td className="nowrap">{r.guardian.phone_number ?? '―'}</td>
+                  <td className="nowrap">
+                    {r.guardian.phone_number1 ?? '―'}
+                    {r.guardian.phone_number2 && <div className="muted">{r.guardian.phone_number2}</div>}
+                  </td>
                   <td>
                     {r.links.length === 0 && <span className="muted">―</span>}
                     {r.links.map((l) => {

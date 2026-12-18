@@ -54,11 +54,11 @@ export const staff: Staff[] = [
 
 /* ============ 保護者（m_guardian） ============ */
 export const guardians: Guardian[] = [
-  { guardian_id: 'G001', account_id: 6, guardian_name: '西田 拓也', phone_number: '090-0000-0001', created_at: '2025-06-10T10:00:00', updated_at: '2025-06-10T10:00:00' },
-  { guardian_id: 'G002', account_id: 7, guardian_name: '遠藤 直人', phone_number: '090-0000-0002', created_at: '2025-04-05T10:00:00', updated_at: '2025-04-05T10:00:00' },
-  { guardian_id: 'G003', account_id: 8, guardian_name: '鈴木 浩之', phone_number: null, created_at: '2025-06-20T10:00:00', updated_at: '2025-06-20T10:00:00' },
-  { guardian_id: 'G004', account_id: 9, guardian_name: '村田 真一', phone_number: '090-0000-0004', created_at: '2025-07-01T10:00:00', updated_at: '2025-07-01T10:00:00' },
-  { guardian_id: 'G005', account_id: 10, guardian_name: '久保田 和也', phone_number: '090-0000-0005', created_at: '2025-07-05T10:00:00', updated_at: '2025-07-05T10:00:00' },
+  { guardian_id: 'G001', account_id: 6, guardian_name: '西田 拓也', phone_number1: '090-0000-0001', phone_number2: null, created_at: '2025-06-10T10:00:00', updated_at: '2025-06-10T10:00:00' },
+  { guardian_id: 'G002', account_id: 7, guardian_name: '遠藤 直人', phone_number1: '090-0000-0002', phone_number2: null, created_at: '2025-04-05T10:00:00', updated_at: '2025-04-05T10:00:00' },
+  { guardian_id: 'G003', account_id: 8, guardian_name: '鈴木 浩之', phone_number1: null, phone_number2: '090-0000-0003', created_at: '2025-06-20T10:00:00', updated_at: '2025-06-20T10:00:00' },
+  { guardian_id: 'G004', account_id: 9, guardian_name: '村田 真一', phone_number1: '090-0000-0004', phone_number2: null, created_at: '2025-07-01T10:00:00', updated_at: '2025-07-01T10:00:00' },
+  { guardian_id: 'G005', account_id: 10, guardian_name: '久保田 和也', phone_number1: '090-0000-0005', phone_number2: null, created_at: '2025-07-05T10:00:00', updated_at: '2025-07-05T10:00:00' },
 ];
 
 /* ============ アカウント（m_account） ============
