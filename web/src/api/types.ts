@@ -420,6 +420,19 @@ export interface ChatMessage {
   guardian_read_count?: number;
   /** 保護者の既読 n／m 名の m（そのメッセージをいま読める有効な保護者アカウントの数）。guardian_read_count と一緒に返す */
   guardian_total?: number;
+  /**
+   * 引用（園にたずねる）。保護者が個人チャットへ送るときに付け、送った時点で決まって変えない（詳細設計書「チャット」(3-8)）。
+   * quote_message_id は閲覧のみの場のお知らせの引用。quote_excerpt（元の本文の先頭40文字）・quote_room_name・quote_room_id
+   * （元のチャンネル。職員が元のチャンネルへ移るために添える）は、読む人がいま元のメッセージを読めるときだけ入る。
+   * 元が取り消されていれば quote_deleted が真で、quote_excerpt は入らない（server/api_chat_quote.go の quoteOf）。
+   * quote_contact_date は連絡帳の引用の日付
+   */
+  quote_message_id?: number | null;
+  quote_contact_date?: string | null;
+  quote_excerpt?: string | null;
+  quote_room_name?: string | null;
+  quote_room_id?: number | null;
+  quote_deleted?: boolean;
   /** リアクションの集計。種別ごとの人数と、自分が付けているか */
   reactions?: ReactionSummary[];
 }

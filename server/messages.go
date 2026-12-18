@@ -210,3 +210,9 @@ const (
 	kindAiLimit        = "ai_limit"
 	kindAiUnavailable  = "ai_unavailable"
 )
+
+// チャットの「園にたずねる」（閲覧のみの場から）の引用の誤り（詳細設計書「チャット」(4-14 (3))・「本書で足す文言」(4-1 (6))。web/src/messages.ts と同じ）
+const (
+	msgQuoteUnreadable = "引用したお知らせを開けません。引用を外して送ってください。"
+	msgQuoteRetracted  = "引用したお知らせは取り消されました。引用を外して送ってください。"
+)

@@ -23,8 +23,11 @@ import { useSecondaryAction, keepInViewport, closeOnUserScroll, MENU_OPENED_TEXT
 import type { MenuAt } from '../../secondaryAction';
 import { charsLeft, formatHM, formatMD } from '../../api/util';
 import type { ChatMessage } from '../../api/types';
+import type { AskRoom } from '../../api/shapes';
 import { useUnsavedInput } from '../../unsavedInput';
 import IncomingLog from './IncomingLog';
+import QuoteChip, { QUOTE_RETRACTED_TEXT } from './QuoteChip';
+import ChildPickerDialog from './ChildPickerDialog';
 import { useIncomingMessages } from './useIncomingMessages';
 import { focusAfter, focusedNow } from '../../focusAfter';
 import { ForwardIcon, BackIcon, SendIcon, UndoIcon } from '../../components/icons';
@@ -51,6 +54,15 @@ export default function GuardianChatScreen() {
   const setText = (value: string) => {
     if (roomId !== null) setDrafts((d) => ({ ...d, [roomId]: value }));
   };
+  /*
+   * 「この連絡について園にたずねる」で付けた引用（入力欄の上に出す）。書きかけの本文と同じく、送り先の個人チャットごとに持つ
+   * （詳細設計書「チャット画面（職員・保護者）」(2-9 (7))）。送ると外れ、「引用を外す」でも外せる
+   */
+  const [quotes, setQuotes] = useState<Record<number, { messageId: number; excerpt: string }>>({});
+  // きょうだいがいて、どの子のチャットで聞くかを選んでいるお知らせと選択肢
+  const [picking, setPicking] = useState<{ message: ChatMessage; rooms: AskRoom[] } | null>(null);
+  // 個人チャットへ切り替えた直後に、入力欄へフォーカスを移す（押したボタンが消えるため。WCAG 2.4.3）
+  const [focusComposer, setFocusComposer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -141,6 +153,11 @@ export default function GuardianChatScreen() {
   }, [menuId, atCursor]);
 
   useEffect(() => { setMenuId(null); setError(null); }, [roomId]);
+  useEffect(() => {
+    if (!focusComposer || !input.current) return;
+    input.current.focus();
+    setFocusComposer(false);
+  });
 
   // 読み込み中の表示は最初の1回だけ。読み直しのたびに画面を入れ替えると、入力中の文字や読んでいた位置が失われる
   if (rooms.loading && !rooms.data) return <Loading />;
@@ -162,10 +179,13 @@ export default function GuardianChatScreen() {
     // 送った先のチャンネルの書きかけだけを消す。送っている間に書き足されたら消さない
     const target = roomId;
     const body = text;
+    const quote = quotes[target];
     setError(null);
     try {
-      await api.send(user!, target, body);
+      await api.send(user!, target, body, undefined, quote ? { quote_message_id: quote.messageId } : undefined);
       setDrafts((d) => (d[target] === body ? { ...d, [target]: '' } : d));
+      // 送ったら引用は入力欄から外れる（送ったメッセージの上に出る）
+      if (quote) setQuotes((q) => { const { [target]: _sent, ...rest } = q; return rest; });
       messages.refresh();
       setStatus('メッセージを送信しました');
       focusAfter(pressed, () => input.current);
@@ -220,6 +240,24 @@ export default function GuardianChatScreen() {
     catch (e) { setError((e as Error).message); }
   };
 
+  /*
+   * 「この連絡について園にたずねる」：そのチャンネルの ask_rooms を見て、1つならそのまま、2つ以上ならどの子で聞くかを選ばせ、
+   * 同じ画面の中でその個人チャットへ切り替えて、入力欄の上に元のお知らせの冒頭を引用で添える
+   * （詳細設計書「チャット画面（職員・保護者）」(2-9 (7))、決めたこと D-36）
+   */
+  const ask = (message: ChatMessage) => {
+    const askRooms = current?.ask_rooms ?? [];
+    if (askRooms.length === 0) return;
+    if (askRooms.length === 1) openAsk(askRooms[0], message);
+    else setPicking({ message, rooms: askRooms });
+  };
+  const openAsk = (to: AskRoom, message: ChatMessage) => {
+    setPicking(null);
+    setQuotes((q) => ({ ...q, [to.chat_room_id]: { messageId: message.chat_message_id, excerpt: [...message.body].slice(0, 40).join('') } }));
+    setRoomId(to.chat_room_id);
+    setFocusComposer(true);
+  };
+
   // 吹き出しの位置から、一覧を上下どちらへ出すかを決めて開く。PC の右クリックではカーソルの位置（at）に出す
   const openMenu = (messageId: number, bubble: HTMLElement, at?: MenuAt) => {
     const r = bubble.getBoundingClientRect();
@@ -272,6 +310,9 @@ export default function GuardianChatScreen() {
     );
   }
 
+  // 閲覧のみの場（園チャット・クラスグループ。投稿欄の代わりに案内を出す）
+  const isReadOnlyRoom = current.room.room_type === '1' || current.room.room_type === '2';
+
   // スレッド
   return (
     <div className="guardian-chat-thread">
@@ -322,6 +363,10 @@ export default function GuardianChatScreen() {
                 {/* 編集済みの印は送信者・受信者の双方に出す（基本設計書「メッセージの編集」(4-6)） */}
                 {m.edited_at && <span className="weak">（編集済み）</span>}
               </div>
+              {/* 引用（園にたずねる）。元が取り消されていれば「取り消されたメッセージ」。送った時点で決まり、変えない */}
+              {m.quote_message_id != null && (
+                <QuoteChip text={m.quote_deleted ? QUOTE_RETRACTED_TEXT : m.quote_excerpt ?? 'お知らせ'} />
+              )}
               {/* 編集中は本文の入力欄を普通に触れるよう、長押しを受け付けない */}
               <div className={`bubble${editing ? '' : ' pressable'}`} data-message-bubble={m.chat_message_id}
                 aria-describedby="guardian-message-hint"
@@ -358,6 +403,11 @@ export default function GuardianChatScreen() {
               {/* 付いているリアクションは常に出す。付ける・編集・取消は長押しの一覧から */}
               <Reactions reactions={m.reactions ?? []} showAdd={false}
                 onToggle={(type) => react(m.chat_message_id, type)} />
+              {/* 閲覧のみの場（園チャット・クラスグループ）の各メッセージに置く。取り消したメッセージには出さない（上で痕跡だけを返している）。
+                  たずねられる個人チャット（ask_rooms）が無いとき（猶予期間中など）は出さない */}
+              {isReadOnlyRoom && (current.ask_rooms?.length ?? 0) > 0 && (
+                <button type="button" className="btn-sm ask-facility" onClick={() => ask(m)}>この連絡について園にたずねる</button>
+              )}
               {menuOpen && !editing && (
                 <div className={`msg-menu-wrap${menuPlace.at ? ' at-cursor' : menuPlace.above ? ' above' : ''}`}
                   style={menuPlace.at ? { left: menuPlace.at.x, top: menuPlace.at.y }
@@ -404,6 +454,14 @@ export default function GuardianChatScreen() {
         {error && <ErrorBox text={error} />}
         {current.canPost ? (
           <>
+            {/* 「この連絡について園にたずねる」で付けた引用。送ると外れる */}
+            {quotes[current.room.chat_room_id] && (
+              <QuoteChip text={quotes[current.room.chat_room_id].excerpt}
+                onRemove={() => {
+                  setQuotes((q) => { const { [current.room.chat_room_id]: _removed, ...rest } = q; return rest; });
+                  setFocusComposer(true);
+                }} />
+            )}
             <div className="row">
               {/* 文字数は符号位置で数える（maxLength は UTF-16 で数えるので付けない）。上限を超えたら送れない。GitHub Issue #310 */}
               <input ref={input} type="text" aria-label="メッセージを入力" value={text} onChange={(e) => setText(e.target.value)}
@@ -419,6 +477,10 @@ export default function GuardianChatScreen() {
         )}
       </div>
 
+      {picking && (
+        <ChildPickerDialog rooms={picking.rooms} onPick={(room) => openAsk(room, picking.message)} onClose={() => setPicking(null)} />
+      )}
+
       {retracting && (
         <ConfirmDialog title="メッセージを取り消します" confirmLabel="取り消す" confirmIcon={<UndoIcon />} danger
           onConfirm={() => retract(retracting.chat_message_id)} onCancel={() => setRetracting(null)}>
@@ -432,15 +494,17 @@ export default function GuardianChatScreen() {
   );
 }
 
+/** 閲覧のみの場（園チャット・クラスグループ）の、投稿欄の代わりの案内（基本設計書「メッセージ一覧」(4-12)） */
+const READ_ONLY_NOTICE = 'こちらは園からのお知らせです。返信はできません。このお知らせについては「この連絡について園にたずねる」からお送りください。';
+
 /*
  * 投稿欄の代わりに出す、投稿できない旨（図/画面詳細図.md「チャット画面（保護者・スマートフォン）」(4-2) 項目15）。
- * 設計が文言を決めているのは園からのお知らせ（園全体）だけ。クラスのチャンネルにも同じ文言を出していたため、
- * 園からのお知らせと読み違える（GitHub Issue #178 の 5）。
- * 【仮置き】クラスのチャンネルとそのほかの文言、連絡先の案内（web/仮置き値.md）
+ * 園チャットとクラスグループは、設計の文（READ_ONLY_NOTICE）。以前はクラスのチャンネルだけ別の文にしていたが、設計は両方同じ文
+ * （GitHub Issue #454）。【仮置き】それ以外のチャンネルの文言（web/仮置き値.md）
  */
 function noPostNotice(type: string): string {
-  if (type === '1') return 'こちらは園からのお知らせです。返信はできません。';
-  if (type === '2') return 'こちらはクラスのお知らせです。返信はできません。ご連絡は「担任の先生とのやりとり」からお願いします。';
+  // 園チャットもクラスグループも同じ文（基本設計書「メッセージ一覧」(4-12)、詳細設計書「チャット画面（職員・保護者）」(2-9 (6))）
+  if (type === '1' || type === '2') return READ_ONLY_NOTICE;
   // 保護者が個人チャットへ書けないのは、卒園・退園した猶予期間のとき（外れた保護者はチャンネルごと読めない。
   // 図/画面詳細図.md「チャット画面（保護者）」(4-2)、詳細設計書「チャット画面（職員・保護者）」(2-9 (6))。GitHub Issue #308）
   if (type === '4') return '卒園・退園したお子さまのやりとりは、読むことだけができます。';

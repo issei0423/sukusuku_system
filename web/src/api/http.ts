@@ -15,7 +15,7 @@ import type {
   CalendarMonth, CalendarEvent, CalendarEventInput, PhotoConsentLevel,
 } from './types';
 import type {
-  LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView,
+  LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView, ChatQuote,
   MisdeliveryRow, RetractedRow, NapChildState, NapAbnormalRow, NapSearchRow,
   DevListRow, DevScheduleRow, CsvRow, FiscalClassRow, StaffAccountRow,
   GuardianAccountRow, ChildGuardianRow, InvitationCodeRow, OperationLogRow, StaffSummary, GuardianHomeRow,
@@ -523,8 +523,11 @@ const apiChatNap = {
   setThreadStatus: (_u: SessionUser, roomId: number, status: '1' | '2') =>
     post<void>(`/api/chat/rooms/${roomId}/thread-status`, { status }),
   // 承諾した名前は、他児の名前の注意（409 other_child_names）のあとの送り直しで付ける（詳細設計書「チャット画面」(2-9 (5))）
-  send: (_u: SessionUser, roomId: number, body: string, acknowledgedNames?: string[]) =>
-    post<{ chat_message_id: number }>(`/api/chat/rooms/${roomId}/messages`, { body, acknowledged_names: acknowledgedNames ?? [] }),
+  // 引用（園にたずねる）は、保護者が個人チャットへ送るときだけ付ける（詳細設計書「チャット」(4-14 (3))）。
+  // 連絡帳の引用（quote_contact_date）は、同じ形の quote に足す
+  send: (_u: SessionUser, roomId: number, body: string, acknowledgedNames?: string[], quote?: ChatQuote) =>
+    post<{ chat_message_id: number }>(`/api/chat/rooms/${roomId}/messages`,
+      { body, acknowledged_names: acknowledgedNames ?? [], ...(quote ? { quote_message_id: quote.quote_message_id } : {}) }),
   retract: (_u: SessionUser, messageId: number) => post<void>(`/api/chat/messages/${messageId}/retract`),
   edit: (_u: SessionUser, messageId: number, body: string, acknowledgedNames?: string[]) =>
     post<void>(`/api/chat/messages/${messageId}/edit`, { body, acknowledged_names: acknowledgedNames ?? [] }),

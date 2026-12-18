@@ -42,6 +42,19 @@ type ChatRoomView struct {
 	// 外れたチャンネル。職員は、外れるまでの過去ログだけを読める（投稿はできない）
 	// （図/画面詳細図.md「グループ編成画面」(4-3) No.8、基本設計書「チャット」(5-5)）
 	Left bool `json:"left"`
+	/*
+	 * 「この連絡について園にたずねる」で開ける個人チャット。保護者の、園チャット・クラスグループにだけ返す
+	 * （詳細設計書「チャット」(4-14 (1))、決めたこと D-36）。空のときは返さない（ボタンを出さない）。
+	 * モック（web/src/api/mock.ts の chatApi.rooms）も同じ形で返す
+	 */
+	AskRooms []AskRoom `json:"ask_rooms,omitempty"`
+}
+
+// AskRoom は、「この連絡について園にたずねる」で開ける個人チャット（園児単位）
+type AskRoom struct {
+	ChatRoomID int64  `json:"chat_room_id"`
+	ChildID    string `json:"child_id"`
+	ChildName  string `json:"child_name"`
 }
 
 // handleChatRooms は参加しているチャンネルを返す。
@@ -137,6 +150,10 @@ func (a *app) handleChatRooms(w http.ResponseWriter, r *http.Request) {
 		a.db.QueryRow(`SELECT COUNT(*) FROM t_chat_member m JOIN m_account ac ON ac.account_id = m.account_id
 			WHERE m.chat_room_id = ? AND m.left_at IS NULL AND ac.role = '3'`,
 			views[i].Room.ChatRoomID).Scan(&views[i].GuardianRegisteredCount)
+		// 保護者には、閲覧のみの場から「園にたずねる」で開ける個人チャットを添える（ask_rooms）
+		if u.isGuardian() && !views[i].Left {
+			views[i].AskRooms = a.askRoomsOf(u, views[i].Room.RoomType, views[i].Room.ClassID)
+		}
 	}
 	writeJSON(w, http.StatusOK, views)
 }
@@ -360,6 +377,18 @@ type ChatMessage struct {
 	 */
 	GuardianReadCount *int `json:"guardian_read_count,omitempty"`
 	GuardianTotal     *int `json:"guardian_total,omitempty"`
+	/*
+	 * 引用（園にたずねる）。保護者が個人チャットへ送るときに付け、送った時点で決まって変えない（詳細設計書「チャット」(3-8)）。
+	 * QuoteContactDate は連絡帳の引用の日付。QuoteMessageID は閲覧のみの場のお知らせの引用で、QuoteExcerpt（元の本文の先頭40文字）・
+	 * QuoteRoomName・QuoteRoomID（元のチャンネル。職員が元のチャンネルへ移るために添える）は、読む人がいま元のメッセージを読めるときだけ入れる。
+	 * 元が取り消されていれば QuoteDeleted が真で、QuoteExcerpt は入れない（詳細設計書「チャット」(4-14 (2))。api_chat_quote.go）
+	 */
+	QuoteContactDate *string `json:"quote_contact_date"`
+	QuoteMessageID   *int64  `json:"quote_message_id"`
+	QuoteExcerpt     *string `json:"quote_excerpt,omitempty"`
+	QuoteRoomName    *string `json:"quote_room_name,omitempty"`
+	QuoteRoomID      *int64  `json:"quote_room_id,omitempty"`
+	QuoteDeleted     bool    `json:"quote_deleted"`
 	// リアクションの集計。種別ごとの人数と、自分が付けているか
 	Reactions []reactionSummary `json:"reactions"`
 }
@@ -436,7 +465,7 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	// 外れた職員には、外れたあとの投稿を返さない（GitHub Issue #161）。送信者のロールも一緒に引く
 	q := `SELECT m.chat_message_id, m.chat_room_id, m.sender_account_id, m.body,
 		m.source_type, m.source_id, m.sent_at, m.edited_at, m.is_deleted, m.deleted_at, m.deleted_account_id,
-		IFNULL(sa.role, '')
+		IFNULL(sa.role, ''), m.quote_message_id, m.quote_contact_date
 		FROM t_chat_message m LEFT JOIN m_account sa ON sa.account_id = m.sender_account_id
 		WHERE m.chat_room_id = ?` + afterLeftClause
 	args := []any{roomID, u.AccountID}
@@ -458,11 +487,16 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 			editedAt  sql.NullString
 			deletedAt sql.NullString
 			delAcc    sql.NullInt64
+			quoteID   sql.NullInt64
+			quoteDate sql.NullString
 		)
 		if rows.Scan(&m.ChatMessageID, &m.ChatRoomID, &m.SenderAccountID, &m.Body,
-			&m.SourceType, &sourceID, &m.SentAt, &editedAt, &m.IsDeleted, &deletedAt, &delAcc, &m.SenderRole) != nil {
+			&m.SourceType, &sourceID, &m.SentAt, &editedAt, &m.IsDeleted, &deletedAt, &delAcc, &m.SenderRole,
+			&quoteID, &quoteDate) != nil {
 			continue
 		}
+		m.QuoteMessageID = nullInt(quoteID)
+		m.QuoteContactDate = nullStr(quoteDate)
 		m.SourceID = nullInt(sourceID)
 		m.EditedAt = nullStr(editedAt)
 		m.DeletedAt = nullStr(deletedAt)
@@ -485,6 +519,11 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].SenderAccountID)
+		// 引用したお知らせの冒頭などは、読む人がいま元を読めるときだけ添える
+		if out[i].QuoteMessageID != nil {
+			q := a.quoteOf(u, *out[i].QuoteMessageID)
+			out[i].QuoteExcerpt, out[i].QuoteRoomName, out[i].QuoteRoomID, out[i].QuoteDeleted = q.Excerpt, q.RoomName, q.RoomID, q.Deleted
+		}
 		// 既読は保護者側には表示しない。そもそも返さない（基本設計書 5-5）
 		if u.isStaff() {
 			var n int
@@ -717,6 +756,8 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Body              string   `json:"body"`
 		AcknowledgedNames []string `json:"acknowledged_names"`
+		// 園にたずねる（閲覧のみの場から）の引用。保護者が個人チャットへ送るときだけ（詳細設計書「チャット」(4-14 (3))）
+		QuoteMessageID *int64 `json:"quote_message_id"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -731,13 +772,28 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 園全体は管理者のみが投稿できる。保護者は個人チャットのみ
+	// 文言は、保護者が書けないチャンネルと同じ（詳細設計書「チャット」(4-14 (3))の403「このチャンネルへは投稿できません」。
+	// モックの chatApi.send も同じ文。受け入れテスト 03-011。GitHub Issue #454）
 	if roomType == "1" && !u.isAdmin() {
-		writeForbidden(w, "園全体への投稿は管理者が行います")
+		writeForbidden(w, "このチャンネルへは投稿できません")
 		return
 	}
 	if u.isGuardian() && roomType != "4" {
 		writeForbidden(w, "このチャンネルへは投稿できません")
 		return
+	}
+	// 引用は、保護者が個人チャットへ送るときだけ（画面の不具合でしか起きない誤りは、読み取れない要求として返す）。
+	// 引用先は、送る保護者がいま読める園チャット・クラスグループのお知らせで、送り先がそのチャンネルの ask_rooms に入っていること
+	// （詳細設計書「チャット」(4-14 (3))）
+	if req.QuoteMessageID != nil {
+		if !u.isGuardian() || roomType != "4" {
+			writeErr(w, http.StatusBadRequest, msgBadRequest)
+			return
+		}
+		if msg := a.quoteMessageError(u, roomID, *req.QuoteMessageID); msg != "" {
+			writeErr(w, http.StatusBadRequest, msg)
+			return
+		}
 	}
 	// 保護者が参加するチャンネルへ職員が送るときは、段2の「送る時点の守り」の他児の名前の注意を通す
 	// （基本設計書「送る時点の守り」(4-2) 処理3・「メッセージの送受信」(4-7) 処理6。GitHub Issue #299）
@@ -753,9 +809,17 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	// 引用した元が、確かめてから書き込むまでの間に取り消されたときは、取り消されたものを引用して残さない
+	if req.QuoteMessageID != nil {
+		var gone bool
+		if tx.QueryRow(`SELECT is_deleted FROM t_chat_message WHERE chat_message_id = ?`, *req.QuoteMessageID).Scan(&gone) != nil || gone {
+			writeErr(w, http.StatusBadRequest, msgQuoteRetracted)
+			return
+		}
+	}
 	res, err := tx.Exec(`INSERT INTO t_chat_message
-		(chat_room_id, sender_account_id, body, source_type, sent_at, is_deleted)
-		VALUES (?, ?, ?, '1', ?, 0)`, roomID, u.AccountID, req.Body, now())
+		(chat_room_id, sender_account_id, body, source_type, sent_at, is_deleted, quote_message_id)
+		VALUES (?, ?, ?, '1', ?, 0, ?)`, roomID, u.AccountID, req.Body, now(), req.QuoteMessageID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "送信に失敗しました")
 		return
