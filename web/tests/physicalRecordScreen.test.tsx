@@ -204,3 +204,27 @@ describe('身体記録画面の過去の記録の削除（受け入れテスト 
     await waitFor(() => expect(rowOf()).toBeUndefined(), { timeout: WAIT_MS });
   });
 });
+
+describe('園児の一覧が出た直後に園児を押したとき', () => {
+  it('一覧が出た描画のすぐあとに押した園児が、最初の園児を開く処理に上書きされずに選ばれる', async () => {
+    /*
+     * 画面は、一覧が届くと「最初の園児を開く」処理を描画のあとに走らせる。一覧が出た直後（その処理が走る前）に押すと、
+     * 押した選択があとから最初の園児で上書きされた（負荷の高い CI で「山本 陽翔」の見出しが出ずに落ちた）。
+     * 一覧のボタンが DOM に現れた瞬間に押して、その順を確実に起こす
+     */
+    const name = '山本 陽翔';
+    const target = new RegExp(name);
+    const observer = new MutationObserver(() => {
+      const b = screen.queryAllByRole('button', { name: target })[0];
+      if (b) { observer.disconnect(); fireEvent.click(b); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      open(teacher);
+      await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: target })).toBeTruthy(), { timeout: WAIT_MS });
+      // そのあと最初の園児へ戻らない
+      await new Promise((r) => setTimeout(r, 300));
+      expect(screen.getByRole('heading', { level: 2, name: target })).toBeTruthy();
+    } finally { observer.disconnect(); }
+  });
+});
