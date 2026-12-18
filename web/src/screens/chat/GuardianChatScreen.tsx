@@ -28,6 +28,7 @@ import { useUnsavedInput } from '../../unsavedInput';
 import IncomingLog from './IncomingLog';
 import QuoteChip, { QUOTE_RETRACTED_TEXT } from './QuoteChip';
 import ChildPickerDialog from './ChildPickerDialog';
+import ConfirmedLabel from './ConfirmedLabel';
 import { useIncomingMessages } from './useIncomingMessages';
 import { focusAfter, focusedNow } from '../../focusAfter';
 import { ForwardIcon, BackIcon, SendIcon, UndoIcon } from '../../components/icons';
@@ -398,6 +399,8 @@ export default function GuardianChatScreen() {
                   <Link className="shared-card" to="/guardian/handouts">園からの配布物を開く</Link>
                 )}
               </div>
+              {/* 職員が「確認しました」を付けたら、押した職員の名前は出さずに時刻だけ（詳細設計書「チャット画面（職員・保護者）」(2-9 (6))） */}
+              {m.confirmed_at && !editing && <ConfirmedLabel at={m.confirmed_at} />}
               {/* 既読は保護者側には表示しない（基本設計書 5-5） */}
               {/* 編集は送信者本人のみ（同 4-6）。既読が付いたあとも編集できる */}
               {/* 付いているリアクションは常に出す。付ける・編集・取消は長押しの一覧から */}

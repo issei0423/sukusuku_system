@@ -413,6 +413,18 @@ export interface ChatMessage {
    */
   read_count?: number;
   /**
+   * 「確認しました」の時刻（t_chat_message.confirmed_at）。全員に返す。未確認と、取り消したメッセージは null
+   * （詳細設計書「チャットの「確認しました」と引用」(3-8)・「チャット」(4-14 (2))。server/api_chat_confirm.go）
+   */
+  confirmed_at?: string | null;
+  /** 「確認しました」を押した職員の名前。職員にだけ返す（保護者の応答には入れない） */
+  confirmed_staff_name?: string;
+  /**
+   * 押した職員の ID（t_chat_message.confirmed_staff_id）。モックの保存用で、応答には入れない
+   * （Go サーバは列を持ち、応答には名前だけを返す）
+   */
+  confirmed_staff_id?: string | null;
+  /**
    * 保護者の既読 n／m 名の n（そのメッセージを読める有効な保護者のうち、開いた人の数。職員の既読は数えない）。
    * 職員にだけ返す。保護者が参加するチャンネルで、職員が送った（取り消していない）メッセージについて返す
    * （詳細設計書「チャット」(4-14 (2))。server/api_chat_readers.go の guardianReadOf）
