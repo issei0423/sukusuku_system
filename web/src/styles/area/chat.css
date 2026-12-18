@@ -145,6 +145,9 @@
 /* リアクション：押せる大きさ（44px）と、隣との間 8px（タッチの条件 (2-0 (4))、GitHub Issue #215）を保つ。押せるチップなので角を丸める */
 .reactions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
 .msg.mine .reactions { justify-content: flex-end; }
+/* 職員の画面で、どの家庭が反応したか（リアクションの種別ごと。Reactions.tsx） */
+.reacted-families { margin-top: var(--sp-1); font-size: var(--fs-small); color: var(--c-text-weak); }
+.msg.mine .reacted-families { text-align: right; }
 .reaction {
   min-height: 44px; min-width: 44px; padding: 0 var(--sp-3);
   border: 1px solid var(--c-border); border-radius: 22px; background: var(--c-surface);
