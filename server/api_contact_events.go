@@ -318,12 +318,21 @@ since は記録を保存した時刻（created_at）を渡す。詳細設計書�
 そのときは recorded_at より後に保護者へ届く。届く前に開いた家庭を「読んでいる」に数えないため（自動レビューの指摘）
 */
 func (a *app) readersOf(childIDs []string, contactDate, since string) (families, guardians int) {
+	return a.readersOfUntil(childIDs, contactDate, since, "")
+}
+
+/*
+readersOfUntil は、readersOf の数えを until（空でなければ）までに開いた分に限る。取り消した行に取り消した時点の数を
+残していない（列を足す前に取り消した）ときの数え直し（誤送信への対応の記録。詳細設計書「訂正・取り消し」(4-7 (2))）
+*/
+func (a *app) readersOfUntil(childIDs []string, contactDate, since, until string) (families, guardians int) {
 	for _, childID := range childIDs {
 		var n int
 		a.db.QueryRow(`SELECT COUNT(DISTINCT r.account_id) FROM t_contact_read r
 			JOIN m_guardian g ON g.account_id = r.account_id
 			JOIN t_guardian_child gc ON gc.guardian_id = g.guardian_id AND gc.child_id = r.child_id AND gc.link_status IN ('1','3')
-			WHERE r.child_id = ? AND r.contact_date = ? AND r.read_at >= ?`, childID, contactDate, since).Scan(&n)
+			WHERE r.child_id = ? AND r.contact_date = ? AND r.read_at >= ? AND (? = '' OR r.read_at <= ?)`,
+			childID, contactDate, since, until, until).Scan(&n)
 		if n > 0 {
 			families++
 			guardians += n
@@ -466,7 +475,9 @@ POST /api/contact/events/{id}/cancel（詳細設計書「訂正・取り消し�
 is_deleted を立て、保護者の全画面（連絡帳・保護者ホームの「きょう」）から消す。戻す操作は持たない（送り直す）。
 写真の出来事は、同じ写真を指す出来事と写真の行をまとめて取り消す。
 応答の read_family_count は取り消す時点で数える。
-誤送信として記録する（misdelivery）のは、誤送信の記録の表（t_misdelivery_record）を連絡帳に広げる作り直しと一緒に足す。
+取り消した時点の家庭の数と保護者の数は、取り消す行（cancel_read_family_count・cancel_read_guardian_count）に残す。
+誤送信への対応の記録（api_misdelivery.go）が、「対応の記録がない取り消し」の一覧と記録の両方で、この数を写す。
+取り消しと同時に誤送信として記録する要求の旗（misdelivery）は、この点では足していない（記録は誤送信対応記録画面から行う）。
 */
 func (a *app) handleCancelEvent(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.requireStaff(w, r)
@@ -510,6 +521,14 @@ func (a *app) handleCancelEvent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	families, _ := a.readersOf(childIDs, e.ContactDate, e.CreatedAt)
+	// 取り消す行ごとの、取り消した時点で読んでいた家庭の数と保護者の数。行に残す（誤送信への対応の記録が写す。
+	// t_contact_read は最後に開いた時刻だけなので、あとから数え直しても取り消した時点の数にならない）
+	type cancelRead struct{ families, guardians int }
+	reads := map[int64]cancelRead{}
+	for _, t := range targets {
+		f, g := a.readersOf([]string{t.ChildID}, t.ContactDate, t.CreatedAt)
+		reads[t.ID] = cancelRead{f, g}
+	}
 
 	tx, err := a.db.Begin()
 	if err != nil {
@@ -520,7 +539,9 @@ func (a *app) handleCancelEvent(w http.ResponseWriter, r *http.Request) {
 	at := now()
 	done := []contactEventRow{}
 	for i, t := range targets {
-		res, err := tx.Exec(`UPDATE t_contact_event SET is_deleted = 1, updated_at = ? WHERE contact_event_id = ? AND is_deleted = 0`, at, t.ID)
+		res, err := tx.Exec(`UPDATE t_contact_event SET is_deleted = 1, updated_at = ?,
+			cancel_read_family_count = ?, cancel_read_guardian_count = ? WHERE contact_event_id = ? AND is_deleted = 0`,
+			at, reads[t.ID].families, reads[t.ID].guardians, t.ID)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, msgContactSaveFailed)
 			return

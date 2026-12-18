@@ -370,8 +370,8 @@ INSERT INTO t_chat_read (chat_read_id, chat_message_id, account_id, read_at) VAL
  (1,3,1,'2026-09-01T15:20:00'),(2,3,2,'2026-09-01T15:25:00'),
  (3,3,4,'2026-09-01T15:11:00'),(4,4,6,'2026-08-29T20:28:00');
 
-INSERT INTO t_misdelivery_record (misdelivery_record_id, chat_message_id, occurred_at, was_read, response, staff_id) VALUES
- (1,10,'2026-08-27T16:12:00',0,'送信から3分後に取消。既読は付いていなかったため、宛先の保護者へは連絡していない。正しい宛先へ送り直した。','S003');
+INSERT INTO t_misdelivery_record (misdelivery_record_id, target_type, target_id, chat_message_id, occurred_at, was_read, read_family_count, response, staff_id) VALUES
+ (1,'1',10,10,'2026-08-27T16:12:00',0,0,'送信から3分後に取消。既読は付いていなかったため、宛先の保護者へは連絡していない。正しい宛先へ送り直した。','S003');
 
 -- ============ 発達チェック ============
 -- 区分の粒度は 0歳児~2歳児までの機能発達について.md「発達区分一覧」に合わせた（GitHub Issue #62）

@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS t_contact_event (
   is_deleted       INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT    NOT NULL,
   updated_at       TEXT    NOT NULL,
+  cancel_read_family_count   INTEGER,                                      -- 取り消した時点で読んでいた家庭の数。取り消していない行と、この列を足す前に取り消した行は空
+  cancel_read_guardian_count INTEGER,
   CHECK ((meal_kind IS NOT NULL AND meal_amount IS NOT NULL) = (event_type = '1')),
   CHECK ((meal_kind IS NULL) = (meal_amount IS NULL)),
   CHECK ((toilet_label IS NOT NULL) = (event_type = '2')),
@@ -96,7 +98,9 @@ CREATE TABLE IF NOT EXISTS t_contact_class (
   corrected_at     TEXT,
   is_deleted       INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT    NOT NULL,
-  updated_at       TEXT    NOT NULL
+  updated_at       TEXT    NOT NULL,
+  cancel_read_family_count   INTEGER,                                      -- 取り消した時点で読んでいた家庭の数。取り消していない行と、この列を足す前に取り消した行は空
+  cancel_read_guardian_count INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_contact_class ON t_contact_class (class_id, contact_date);
 
@@ -112,7 +116,9 @@ CREATE TABLE IF NOT EXISTS t_contact_facility (
   corrected_at        TEXT,
   is_deleted          INTEGER NOT NULL DEFAULT 0,
   created_at          TEXT    NOT NULL,
-  updated_at          TEXT    NOT NULL
+  updated_at          TEXT    NOT NULL,
+  cancel_read_family_count   INTEGER,                                      -- 取り消した時点で読んでいた家庭の数。取り消していない行と、この列を足す前に取り消した行は空
+  cancel_read_guardian_count INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contact_facility_alive ON t_contact_facility (child_id, contact_date) WHERE is_deleted = 0;
 

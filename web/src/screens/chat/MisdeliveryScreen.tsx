@@ -3,18 +3,32 @@
  * 典拠：基本設計書.md「画面の一覧」(3-2)「誤送信の発生日時・対象・既読の有無・とった対応を記録する」
  *      基本設計書.md「誤送信への対応」(4-6)、5-5 t_misdelivery_record
  *
- * 取消済みで、まだ対応を記録していないメッセージを上に出す。
- * 「取り消した」だけで終わらせず、既読の有無と対応を残させるため。
+ * 取消済みで、まだ対応を記録していないもの（チャットの削除と連絡帳の取り消し）を上に出す。
+ * 「取り消した」だけで終わらせず、読んでいた家庭の数ととった対応を残させるため。
+ * 読んでいた家庭の数はシステムが数えて入れる（記録する人が確かめて入れるのではない。
+ * 図/画面詳細図「誤送信対応記録画面（管理者）」(4-4) 項目5。第2.7版にあった既読の有無の選択は置かない：項目2）。
+ * 対象は種類と ID で指す（詳細設計書「訂正・取り消し」(4-7 (2))）。
  */
 import { useRef, useState } from 'react';
 import { useAsync } from '../../hooks';
 import { useSession } from '../../session';
 import { api } from '../../api/client';
-import { Loading, ErrorBox, Empty, Field, Alert, Modal, Radios } from '../../components/ui';
+import { Loading, ErrorBox, Empty, Field, Alert, Modal } from '../../components/ui';
+import type { RetractedRow } from '../../api/shapes';
 import { formatMDHM } from '../../api/util';
 import { CloseIcon, SaveIcon } from '../../components/icons';
 import { MSG } from '../../messages';
 import { MISDELIVERY_TARGET_TYPE } from '../../api/codes';
+
+/**
+ * 対象の表示。チャットはチャンネル名、連絡帳は園児名（クラスのようすはクラス名）に、ページの日付と記録の種類を添える
+ * （図/画面詳細図 (4-4) 項目1・9）
+ */
+function targetLabel(p: Pick<RetractedRow, 'target_type' | 'room_name' | 'page_date' | 'item_label'>): string {
+  if (p.target_type === '1' || !p.page_date) return p.room_name;
+  const [, m, d] = p.page_date.split('-');
+  return `${p.room_name}（${Number(m)}/${Number(d)} ${p.item_label}）`;
+}
 
 export default function MisdeliveryScreen() {
   const { user } = useSession();
@@ -22,8 +36,7 @@ export default function MisdeliveryScreen() {
   const records = useAsync(() => api.misdeliveryRecords(user!), [user?.account_id, tick]);
   const pending = useAsync(() => api.retractedWithoutRecord(user!), [tick]);
 
-  const [target, setTarget] = useState<{ chat_message_id: number; room_name: string; sent_at: string } | null>(null);
-  const [wasRead, setWasRead] = useState<'yes' | 'no' | null>(null);
+  const [target, setTarget] = useState<RetractedRow | null>(null);
   const [response, setResponse] = useState('');
   const [occurredAt, setOccurredAt] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -41,9 +54,8 @@ export default function MisdeliveryScreen() {
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
 
-  const open = (p: { chat_message_id: number; room_name: string; sent_at: string }) => {
+  const open = (p: RetractedRow) => {
     setTarget(p);
-    setWasRead(null);
     setResponse('');
     setOccurredAt(p.sent_at.slice(0, 16));
     setError(null);
@@ -51,7 +63,7 @@ export default function MisdeliveryScreen() {
   };
 
   const save = async () => {
-    if (!target || wasRead === null || !occurredAt || saving.current) return;
+    if (!target || !occurredAt || saving.current) return;
     if (!response.trim()) {
       setResponseError(MSG.misdeliveryResponseRequired);
       responseBox.current?.focus();
@@ -62,11 +74,11 @@ export default function MisdeliveryScreen() {
     setError(null);
     try {
       await api.addMisdeliveryRecord(user!, {
-        chat_message_id: target.chat_message_id,
+        target_type: target.target_type,
+        target_id: target.target_id,
         // 発生日時は必須。空のときに記録した時刻で埋めない（画面詳細図「誤送信対応記録画面」(4-4) 項目3。GitHub Issue #178 の 1）。
         // 日時の入力欄は秒を持たないため、秒を 00 として送る
         occurred_at: occurredAt.length === 16 ? `${occurredAt}:00` : occurredAt,
-        was_read: wasRead === 'yes',
         response,
       });
       setTarget(null);
@@ -87,17 +99,17 @@ export default function MisdeliveryScreen() {
           <>
             <Alert>
               取り消したメッセージのうち、対応を記録していないものがあります。
-              既読の有無ととった対応を残してください。
+              読んでいた家庭の数ととった対応を残してください。
             </Alert>
             <table className="list" style={{ marginTop: 12 }}>
-              <thead><tr><th scope="col">送信</th><th scope="col">取消</th><th scope="col">種類</th><th scope="col">チャンネル</th><th scope="col">送信者</th><th scope="col">読んでいた家庭</th><th scope="col">操作</th></tr></thead>
+              <thead><tr><th scope="col">送信</th><th scope="col">取消</th><th scope="col">種類</th><th scope="col">チャンネルまたは園児</th><th scope="col">送信者</th><th scope="col">読んでいた家庭</th><th scope="col">操作</th></tr></thead>
               <tbody>
                 {pending.data.map((p) => (
-                  <tr key={p.chat_message_id}>
+                  <tr key={`${p.target_type}:${p.target_id}`}>
                     <td className="nowrap">{formatMDHM(p.sent_at)}</td>
                     <td className="nowrap">{p.deleted_at ? formatMDHM(p.deleted_at) : '―'}</td>
                     <td className="nowrap">{MISDELIVERY_TARGET_TYPE[p.target_type] ?? 'チャット'}</td>
-                    <td>{p.room_name}</td>
+                    <td>{targetLabel(p)}</td>
                     <td className="nowrap">{p.sender_name}</td>
                     {/* 取り消した時点で読んでいた家庭の数。システムが数える（図/画面詳細図 (4-4) 項目9） */}
                     <td className="nowrap">{p.read_family_count} 家庭（{p.read_guardian_count} 名）</td>
@@ -120,18 +132,15 @@ export default function MisdeliveryScreen() {
         {records.data?.length === 0 && <Empty text="記録はありません。" />}
         {records.data && records.data.length > 0 && (
           <table className="list">
-            <thead><tr><th scope="col">発生日時</th><th scope="col">チャンネル</th><th scope="col">既読</th><th scope="col">とった対応</th><th scope="col">記録者</th></tr></thead>
+            <thead><tr><th scope="col">発生日時</th><th scope="col">種類</th><th scope="col">チャンネルまたは園児</th><th scope="col">読んでいた家庭</th><th scope="col">とった対応</th><th scope="col">記録者</th></tr></thead>
             <tbody>
               {records.data.map((r) => (
                 <tr key={r.misdelivery_record_id}>
                   <td className="nowrap">{formatMDHM(r.occurred_at)}</td>
+                  <td className="nowrap">{MISDELIVERY_TARGET_TYPE[r.target_type] ?? 'チャット'}</td>
                   <td className="nowrap">{r.room_name}</td>
-                  <td className="nowrap">
-                    {/* 誤って届いた先で読まれたものは期限・漏れ・誤りの札（.tag-warn）。安全の印（.tag-alert）とは分ける（見直し m7c-09） */}
-                    <span className={`tag ${r.was_read ? 'tag-warn' : 'tag-plain'}`}>
-                      {r.was_read ? '既読あり' : '既読なし'}
-                    </span>
-                  </td>
+                  {/* 記録したときに数えて写した、取り消した時点で読んでいた家庭の数 */}
+                  <td className="nowrap">{r.read_family_count} 家庭</td>
                   <td>{r.response}</td>
                   <td className="nowrap">{r.staff_name}</td>
                 </tr>
@@ -146,27 +155,23 @@ export default function MisdeliveryScreen() {
         <Modal title="誤送信への対応を記録する" onClose={() => setTarget(null)} returnWithin={['tr', 'section']}
           footer={<>
             <button onClick={() => setTarget(null)}><CloseIcon />やめる</button>
-            <button className="btn-primary" onClick={save} disabled={busy || !occurredAt || wasRead === null} aria-busy={busy}><SaveIcon />記録する</button>
+            <button className="btn-primary" onClick={save} disabled={busy || !occurredAt} aria-busy={busy}><SaveIcon />記録する</button>
           </>}>
           <div className="stack">
             {error && <Alert>{error}</Alert>}
-            <div className="muted">対象：{target.room_name}（{formatMDHM(target.sent_at)} 送信）</div>
+            <div className="muted">対象：{targetLabel(target)}（{formatMDHM(target.sent_at)} {target.target_type === '1' ? '送信' : '記録'}）</div>
             <Field label="発生日時" required>
               <input type="datetime-local" value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
             </Field>
-            <Field label="既読の有無" required>
-              <Radios name="wasRead" value={wasRead}
-                options={[{ value: 'no', label: '既読は付いていなかった' }, { value: 'yes', label: '既読が付いていた' }]}
-                onChange={setWasRead} />
-            </Field>
+            {/* 取り消した時点で読んでいた家庭。システムが数えて入れ、入力させない（項目5） */}
+            <div>取り消した時点で読んでいた家庭：{target.read_family_count} 家庭（{target.read_guardian_count} 名）</div>
             {/*
               * 読まれていたときは、受け取った家庭と、情報が含まれていた園児の家庭の両方への連絡を含めて記録させる
-              * （画面詳細図「誤送信対応記録画面（管理者）」(4-4) 項目5。要件定義書「チャットツール」(4-4) の
-              * 誤送信の扱い「園の運用」）
+              * （同項目5。要件定義書「チャットツール」(4-4) の誤送信の扱い「園の運用」）
               */}
-            {wasRead === 'yes' && (
+            {target.read_family_count >= 1 && (
               <Alert>
-                既読が付いている場合は、取消だけでは相手の目に触れた事実が消えません。
+                読まれている場合は、取消だけでは相手の目に触れた事実が消えません。
                 受け取った家庭と、情報が含まれていた園児の家庭への連絡を含めて対応を記録してください。
               </Alert>
             )}

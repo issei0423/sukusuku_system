@@ -16,7 +16,7 @@ import type {
 } from './types';
 import type {
   LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView, ChatQuote,
-  MisdeliveryRow, RetractedRow, NapChildState, NapAbnormalRow, NapSearchRow,
+  MisdeliveryRow, MisdeliveryInput, RetractedRow, NapChildState, NapAbnormalRow, NapSearchRow,
   DevListRow, DevScheduleRow, CsvRow, FiscalClassRow, StaffAccountRow,
   GuardianAccountRow, ChildGuardianRow, InvitationCodeRow, OperationLogRow, StaffSummary, GuardianHomeRow,
   DevDraftView, DevEntry, DevSaved, GuardianDiary, UnreadFamilies,
@@ -552,7 +552,7 @@ const apiChatNap = {
   retractedWithoutRecord: (_u: SessionUser) => get<RetractedRow[]>('/api/chat/misdelivery/pending'),
   addMisdeliveryRecord: (
     _u: SessionUser,
-    input: { chat_message_id: number; occurred_at: string; was_read: boolean; response: string },
+    input: MisdeliveryInput,
   ) => post<void>('/api/chat/misdelivery', input),
 
   /*

@@ -14,7 +14,7 @@ ensureContactSchema は、既存の DB に連絡帳の表と列を足す（詳�
 新規作成の DB は schema.sql と seed.sql がすでに持っているため、どの処理も何もしない。
 定義は schema.sql と同じにする（詳細設計書「書き方の対応」(5-1)。既存の ensureHandouts と同じ決まり）。
 
-ここで行うのは (5-4) の表の 1〜5。6（個人チャットの無い在籍園児にルームを作る）は、
+ここで行うのは (5-4) の表の 1〜5 と 10・11（誤送信への対応の記録の作り直しと、取り消した時点の数の列）。6（個人チャットの無い在籍園児にルームを作る）は、
 この後に child_room.go の ensureMissingPersonalRooms が行う（db.go の openDB の順）。
 m_child.nickname は、園児情報入力（呼び名の欄）と他児の名前の注意の両方が使う。足すのはここだけにする。
 */
@@ -92,7 +92,12 @@ func ensureContactSchema(db *sql.DB) error {
 		}
 		log.Printf("定型文の初期の行を %d 件入れました", len(defaultPhrases))
 	}
-	return nil
+	// 11. 連絡帳の3表に、取り消した時点の家庭の数と保護者の数の列を足す（db_misdelivery.go）
+	if err := addContactCancelReadColumns(db); err != nil {
+		return err
+	}
+	// 10. 誤送信への対応の記録を、種類と対象の形へ作り直す（db_misdelivery.go）
+	return ensureMisdeliveryTarget(db)
 }
 
 /*

@@ -220,20 +220,49 @@ export interface AskRoom {
 
 export interface MisdeliveryRow {
   misdelivery_record_id: number;
-  chat_message_id: number;
+  /** 1:チャット 2:連絡帳の出来事 3:クラスのようす 4:園から */
+  target_type: string;
+  target_id: number;
+  /** 種類が 1 のときだけ（target_id と同じ値） */
+  chat_message_id: number | null;
   occurred_at: string;
   was_read: boolean;
+  /** 記録したときに数えて写した、取り消した時点で読んでいた家庭の数 */
+  read_family_count: number;
   response: string;
   staff_id: string;
+  /** 見出し。チャットはチャンネル名、連絡帳は園児名かクラス名 */
   room_name: string;
   staff_name: string;
 }
 
+/**
+ * 誤送信への対応を記録する要求（POST /api/chat/misdelivery。詳細設計書「訂正・取り消し」(4-7 (2))）。
+ * 対象は種類（target_type）と ID（target_id）で指す。chat_message_id だけを送ると種類 1 として読む（第2.x版の形）。
+ * 取り消した時点で読んでいた家庭の数と既読の有無は、システムが数えて入れる（図/画面詳細図 (4-4) 項目5）ため、画面は送らない
+ */
+export interface MisdeliveryInput {
+  target_type?: string;
+  target_id?: number;
+  chat_message_id?: number;
+  occurred_at: string;
+  response: string;
+  /** 読まれない（システムが入れる）。第2.x版の形の要求を受けるための印 */
+  was_read?: boolean;
+}
+
 export interface RetractedRow {
-  /** 種類。'1' がチャット（連絡帳の取り消しを同じ一覧へ載せるときに '2'〜'4' を足す。詳細設計書「チャット」(4-14 (7))） */
+  /** 種類。1:チャット 2:連絡帳の出来事 3:クラスのようす 4:園から（詳細設計書「訂正・取り消し」(4-7 (2))） */
   target_type: string;
-  chat_message_id: number;
+  /** 種類に応じた表の主キー */
+  target_id: number;
+  /** 種類が 1 のときだけ（target_id と同じ値） */
+  chat_message_id: number | null;
+  /** 見出し。チャットはチャンネル名、連絡帳は園児名かクラス名 */
   room_name: string;
+  /** 連絡帳のページの日付と記録の種類（食事・排せつ・園から など）。チャットは null と空 */
+  page_date: string | null;
+  item_label: string;
   sent_at: string;
   deleted_at: string | null;
   sender_name: string;
