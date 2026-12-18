@@ -306,6 +306,13 @@ type Terms struct {
 	PublishedOn  string `json:"published_on"`
 }
 
+// termsResponse は GET /api/terms の応答。従来の項目（利用規約）に、同じ版の2つの文書を documents として添える
+// （インタフェース一覧「経路の一覧」(1)「利用規約とプライバシーポリシー（同じ版の2つの文書）を取得する」。新規登録の画面が両方を出す）
+type termsResponse struct {
+	Terms
+	Documents []Terms `json:"documents"`
+}
+
 func (a *app) handleCurrentTerms(w http.ResponseWriter, r *http.Request) {
 	var t Terms
 	err := a.db.QueryRow(`SELECT terms_id, terms_version, document_type, body, published_on
@@ -315,7 +322,15 @@ func (a *app) handleCurrentTerms(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "利用規約を読み込めませんでした")
 		return
 	}
-	writeJSON(w, http.StatusOK, t)
+	// 同じ版のプライバシーポリシー（document_type = 2）。まだ入っていない版なら利用規約だけを返す
+	docs := []Terms{t}
+	var p Terms
+	if err := a.db.QueryRow(`SELECT terms_id, terms_version, document_type, body, published_on
+	                           FROM m_terms WHERE terms_version = ? AND document_type = '2'`, t.TermsVersion).
+		Scan(&p.TermsID, &p.TermsVersion, &p.DocumentType, &p.Body, &p.PublishedOn); err == nil {
+		docs = append(docs, p)
+	}
+	writeJSON(w, http.StatusOK, termsResponse{Terms: t, Documents: docs})
 }
 
 // handleAgreeTerms は規約への同意を記録する。再同意が要る間に使う手続きのため、requireLogin で通す
@@ -475,7 +490,8 @@ type signUpRequest struct {
 	Password     string `json:"password"`
 	GuardianName string `json:"guardian_name"`
 	Relationship string `json:"relationship"`
-	// 利用規約に同意したか（画面の「利用規約に同意します」）と、画面に出して同意を得た規約の版。
+	// 規約に同意したか（画面の「利用規約に同意します」と「プライバシーポリシーに同意します」の両方にチェックが入っているとき true。
+	// 2つの文書は1つの版として扱う。画面詳細図 2-3 項目13）と、画面に出して同意を得た規約の版。
 	// 同意は要配慮個人情報を取り扱う根拠であり、いつ・どの版に同意したかを後から示せる必要がある
 	// （基本設計書「同意履歴（t_terms_agreement）」(5-2)。GitHub Issue #170）
 	TermsAgreed  bool   `json:"terms_agreed"`
@@ -483,13 +499,20 @@ type signUpRequest struct {
 	// 写真の利用同意の選択（GitHub Issue #435。2026-12-04 持ち主の判断）。その園児に保護者がまだ1人もおらず同意が初期値のままのときだけ必須で、
 	// 選んだ段階を園児の同意にする。ほかの保護者がつながっている・すでに決まっていれば見ない（api_guardian.go の photoConsentChoiceNeeded）
 	PhotoConsentLevel string `json:"photo_consent_level"`
+	// 緊急連絡先（画面詳細図「新規登録画面（保護者）」(2-3) 項目14・15）。連絡先1は必須、連絡先2は任意。
+	// どちらも数字とハイフンで20文字以内（基本設計書「保護者アカウントの自己登録」(4-3)・「入力項目の制約値」(4-12)）
+	PhoneNumber1 string `json:"phone_number1"`
+	PhoneNumber2 string `json:"phone_number2"`
+	// 「ログイン状態を保持する」（画面詳細図「新規登録画面（保護者）」(2-3) 項目16。初期値はオン）。登録を終えたログインに当てる
+	Remember bool `json:"remember"`
 }
 
 // guardianRelationships は続柄の選択肢（画面詳細図「新規登録画面（保護者）」(2-3) 項目11）
 var guardianRelationships = map[string]bool{"母": true, "父": true, "祖母": true, "祖父": true, "その他": true}
 
-// termsNotAgreedMessage は規約に同意しないときの文言（基本設計書「メッセージ一覧」(4-9)「規約に同意しない」）
-const termsNotAgreedMessage = "利用規約に同意いただけない場合、ご利用いただけません。"
+// termsNotAgreedMessage は規約に同意しないときの文言（基本設計書「メッセージ一覧」(4-12)「規約に同意しない」。
+// 利用規約とプライバシーポリシーの両方に同意しないと登録できない。画面詳細図 2-3 項目13）
+const termsNotAgreedMessage = "利用規約とプライバシーポリシーに同意いただけない場合、ご利用いただけません。"
 
 // 【仮置き】画面に出していた規約が、送るまでのあいだに改定されたときの文言（web/仮置き値.md）
 const termsOutdatedMessage = "利用規約が改定されました。改定後の利用規約をお読みいただき、あらためて同意してください。"
@@ -568,6 +591,13 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "続柄は 母・父・祖母・祖父・その他 から選んでください")
 		return
 	}
+	// 緊急連絡先。連絡先1は必須（番号の無い家庭を作らない）、どちらも数字とハイフンで20文字以内。
+	// メニューの「連絡先の変更」と同じ検査（api_guardian.go の validateGuardianPhones。基本設計書「保護者アカウントの自己登録」(4-3)）
+	phone1, phone2, phoneMsg := validateGuardianPhones(req.PhoneNumber1, req.PhoneNumber2)
+	if phoneMsg != "" {
+		writeErr(w, http.StatusBadRequest, phoneMsg)
+		return
+	}
 	// 写真の利用同意（園児の同意が初期値のままのときは必須）
 	if msg := a.photoConsentChoiceError(code.ChildID, req.PhotoConsentLevel); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
@@ -633,8 +663,12 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 	tx.QueryRow(`SELECT COUNT(*) FROM m_guardian`).Scan(&count)
 	guardianID := "G" + pad3(count+1)
 
-	if _, err := tx.Exec(`INSERT INTO m_guardian (guardian_id, account_id, guardian_name, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?)`, guardianID, accountID, req.GuardianName, now(), now()); err != nil {
+	var phone2Value any
+	if phone2 != nil {
+		phone2Value = *phone2
+	}
+	if _, err := tx.Exec(`INSERT INTO m_guardian (guardian_id, account_id, guardian_name, phone_number1, phone_number2, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, guardianID, accountID, req.GuardianName, phone1, phone2Value, now(), now()); err != nil {
 		writeErr(w, http.StatusInternalServerError, "登録に失敗しました")
 		return
 	}
@@ -690,9 +724,9 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 	a.log(accountID, fnAccount, opCreate, "m_account", i64(accountID), s(code.ChildID), nil,
 		s("保護者アカウントを自己登録"))
 
-	// 保護者なので自動ログアウトは課さない。登録の画面には記憶の選択肢が無いため、記憶を付けないログインと同じにする
-	// （【仮置き】web/仮置き値.md）
-	a.sessions.create(w, accountID, "guardian", false, false, a.rememberPeriod())
+	// 保護者なので自動ログアウトは課さない。「ログイン状態を保持する」（項目16）は、登録を終えたログインに当てる
+	// （保護者用トップ (2-1) 項目4のログインと同じ。Cookie の保存期間が auth.remember_days になる）
+	a.sessions.create(w, accountID, "guardian", false, req.Remember, a.rememberPeriod())
 	u, _ := a.loadSessionUser(accountID)
 	writeJSON(w, http.StatusOK, u)
 }

@@ -77,7 +77,7 @@ describe('いま読んでいる家庭（chatReaders。詳細設計書「チャ�
     const code = await api.issueOneInvitationCode(admin, 'C002', 14);
     const haha = await api.signUpGuardian({
       code, email: 'endo.haha2@example.jp', password: 'endo-5678', guardian_name: '遠藤 母', relationship: '母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     });
     vi.advanceTimersByTime(5_000);
     const sent = await api.send(teacher, 7, 'C1 父母が読む');

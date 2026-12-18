@@ -62,6 +62,8 @@ async function verifyAndAgree(code: string) {
   fireEvent.click(screen.getByRole('button', { name: 'コードを確認する' }));
   await screen.findByText(/招待コードを確認しました/);
   fireEvent.click(screen.getByRole('checkbox', { name: '利用規約に同意します' }));
+  // 利用規約とプライバシーポリシーの両方に同意しないと登録できない（画面詳細図 2-3 項目13）
+  fireEvent.click(screen.getByRole('checkbox', { name: 'プライバシーポリシーに同意します' }));
 }
 
 function fillAccount(email: string) {
@@ -70,6 +72,7 @@ function fillAccount(email: string) {
   fireEvent.change(screen.getByRole('textbox', { name: 'メールアドレス' }), { target: { value: email } });
   fireEvent.change(screen.getByLabelText('パスワード', { selector: 'input' }), { target: { value: 'nakamura-5678' } });
   fireEvent.change(screen.getByLabelText('パスワード（確認）'), { target: { value: 'nakamura-5678' } });
+  fireEvent.change(screen.getByLabelText(/連絡先1/), { target: { value: '090-1234-5678' } });
 }
 
 describe('新規登録画面：写真の利用同意', () => {

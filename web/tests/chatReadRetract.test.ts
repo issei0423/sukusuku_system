@@ -38,7 +38,7 @@ describe('後から登録した保護者は、見えない登録前のメッセ�
     const code = await api.issueOneInvitationCode(admin, 'C002', 14);
     const haha = await api.signUpGuardian({
       code, email: 'endo.haha@example.jp', password: 'endo-5678', guardian_name: '遠藤 母', relationship: '母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, // 規約への同意（GitHub Issue #170）
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000', // 規約への同意（GitHub Issue #170）
     });
     expect(await api.messages(haha, 7)).toHaveLength(0);
     // 保護者のチャット画面は、チャンネルを開くとこれを呼ぶ

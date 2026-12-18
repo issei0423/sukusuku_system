@@ -63,7 +63,7 @@ describe('園児の取消（GitHub Issue #166 の 4）', () => {
     await expect(api.verifyInvitationCode(code)).rejects.toThrow(MSG.invitationNotFound);
     await expect(api.signUpGuardian({
       code, email: 'gotoroku@example.jp', password: 'gotoroku-5678', guardian_name: '誤登録 花子', relationship: '母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, // 規約への同意（GitHub Issue #170）
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000', // 規約への同意（GitHub Issue #170）
     })).rejects.toThrow(MSG.invitationNotFound);
     expect(db.accounts.some((a) => a.email === 'gotoroku@example.jp')).toBe(false);
   });

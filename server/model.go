@@ -31,6 +31,10 @@ type SessionUser struct {
 	IsTempPassword bool `json:"is_temp_password"`
 	// 最新版の規約に同意済みか
 	TermsAgreed bool `json:"terms_agreed"`
+	// 保護者のときだけ、自分の連絡先（メニューの「連絡先の変更」の初期値。詳細設計書「連絡先の変更」(4-15 (2)) の GET /api/me の広げ方）。
+	// 職員には足さない。連絡先2が空のときは返さない（画面は空として扱う）
+	PhoneNumber1 *string `json:"phone_number1,omitempty"`
+	PhoneNumber2 *string `json:"phone_number2,omitempty"`
 	// アカウントの状態（m_account.status。1:有効 2:停止）。画面へは返さない。
 	// 停止中のアカウントのセッションを通さないために使う（session.go の requireLogin）
 	status string

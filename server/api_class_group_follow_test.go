@@ -70,7 +70,7 @@ func TestSignUpJoinsOnlyCurrentClassGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	signup, _ := json.Marshal(signUpRequest{Code: "FOLLOW-901", Email: "follow901@example.jp", Password: "Momo2026!abc",
-		GuardianName: "試験 保護者", Relationship: "母", TermsAgreed: true, TermsVersion: a.currentTermsVersion})
+		GuardianName: "試験 保護者", Relationship: "母", TermsAgreed: true, TermsVersion: a.currentTermsVersion, PhoneNumber1: "090-0000-0000"})
 	req := httptest.NewRequest("POST", "/api/signup", strings.NewReader(string(signup)))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()

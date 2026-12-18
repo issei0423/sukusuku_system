@@ -22,10 +22,12 @@ func (a *app) routes(mux *http.ServeMux) {
 	a.routeGuardian(mux)
 }
 
-// 保護者のメニュー（詳細設計書「保護者のメニュー」(4-15)。api_guardian.go）。本版は AI の下書きの利用とお子さまの追加。
+// 保護者のメニュー（詳細設計書「保護者のメニュー」(4-15)。api_guardian.go）。本版は AI の下書きの利用・お子さまの追加・連絡先の変更。
 // お子さまの追加の招待コードの確認は、新規登録と同じ POST /api/invitation/verify を広げて使う（routeAuth）
 func (a *app) routeGuardian(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/guardian/children", a.handleAddChild)
+	// 連絡先の変更（4-15 (2)）
+	mux.HandleFunc("POST /api/guardian/contact", a.handleGuardianContact)
 	mux.HandleFunc("POST /api/guardian/children/{childID}/ai-opt-out", a.handleAiOptOut)
 	// 共有された日誌（保育士が共有を選んで申請し、管理者が承認した個人日誌。api_diary_share.go）
 	mux.HandleFunc("GET /api/guardian/diaries", a.handleGuardianDiaries)

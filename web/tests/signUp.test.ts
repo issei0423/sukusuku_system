@@ -23,7 +23,7 @@ function input(code: string, overrides: Record<string, unknown> = {}): SignUpInp
   const base: Record<string, unknown> = {
     code, email: 'signup.test@example.jp', password: 'signup-5678',
     guardian_name: '検査 太郎', relationship: '母',
-    terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+    terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     ...overrides,
   };
   for (const [k, v] of Object.entries(base)) if (v === undefined) delete base[k];

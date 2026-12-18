@@ -40,7 +40,7 @@ func (a *app) targetLabel(table string, targetID *int64) string {
 		return ""
 	}
 	switch table {
-	case "m_account", "t_guardian_child":
+	case "m_account", "t_guardian_child", "m_guardian":
 		return a.accountName(*targetID)
 	case "t_diary", "t_diary_lock":
 		var (

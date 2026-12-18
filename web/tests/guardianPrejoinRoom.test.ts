@@ -23,14 +23,14 @@ it('最初の保護者が参加する前の投稿は全保護者が読めて未�
   addMessage(5, '保護者登録前', '2026-01-01T10:00:00');
   const first = await api.signUpGuardian({
     code: await api.issueOneInvitationCode(admin, 'C904', 30), email: 'room-first@example.jp', password: 'pass12345',
-    guardian_name: '試験 一人目', relationship: '母', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+    guardian_name: '試験 一人目', relationship: '母', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
   });
   db.chatMembers.find((m) => m.chat_room_id === id && m.account_id === first.account_id)!.joined_at = '2026-01-02T10:00:00';
   addMessage(5, '最初の保護者が参加した後の園の投稿', '2026-01-03T10:00:00');
   addMessage(first.account_id, '最初の保護者の投稿', '2026-01-03T11:00:00');
   const second = await api.signUpGuardian({
     code: await api.issueOneInvitationCode(admin, 'C904', 30), email: 'room-second@example.jp', password: 'pass12345',
-    guardian_name: '試験 二人目', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+    guardian_name: '試験 二人目', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
   });
   db.chatMembers.find((m) => m.chat_room_id === id && m.account_id === second.account_id)!.joined_at = '2026-01-05T10:00:00';
   expect((await api.messages(first, id)).map((m) => m.body)).toEqual([
