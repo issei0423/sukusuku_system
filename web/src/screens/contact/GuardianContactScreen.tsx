@@ -6,7 +6,8 @@
  * 園で記録されたものは、記録した時点で知らせ（contact）を受けて読み直す。
  * 開いたときに、そのページを開いた時刻を残す（POST .../read）。知らせを受けた読み直しでは残さない（決めたこと D-23）。
  *
- * 月の一覧は「月の一覧」で同じ画面の中に出す（MonthList.tsx。詳細設計書 (2-6 (6))）。園にたずねる・写真の表示は、それを作る段で足す（同 (7)）。
+ * 月の一覧は「月の一覧」で同じ画面の中に出す（MonthList.tsx。詳細設計書 (2-6 (6))）。園にたずねる（同 (7)）は、末尾の「この日の連絡帳について園にたずねる」から、
+ * その園児の個人チャットを、その日の連絡帳の引用つきで開く（紐づけが有効なときだけ出す。猶予期間中は出さない）。写真の表示は、それを作る段で足す。
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -25,7 +26,7 @@ import HomeForm from './HomeForm';
 import TodayTimeline from './TodayTimeline';
 import MonthList from './MonthList';
 import { dayLabel, homeLines } from './contactText';
-import { BackIcon, PrevIcon, ForwardIcon, EditIcon } from '../../components/icons';
+import { BackIcon, PrevIcon, ForwardIcon, EditIcon, ChatIcon } from '../../components/icons';
 
 export default function GuardianContactScreen() {
   const { childId = '' } = useParams();
@@ -42,6 +43,12 @@ export default function GuardianContactScreen() {
     { refreshMs: AUTO_REFRESH_MS, live: onContactChild(childId, classId) });
   const data = page.data;
   useEffect(() => { if (data) setClassId(data.class_id); }, [data]);
+  /*
+   * 「この日の連絡帳について園にたずねる」の行き先（その園児の個人チャット）。紐づけが有効なときだけ書ける個人チャットを選ぶ
+   * （canPost。猶予期間中・外れたチャットは偽なので、ボタンを出さない。詳細設計書「連絡帳画面（保護者）」(2-6 (7))）
+   */
+  const rooms = useAsync(() => api.rooms(user!), [user?.account_id]);
+  const askRoom = rooms.data?.find((r) => r.room.room_type === '4' && r.room.child_id === childId && r.canPost);
   /*
    * 上に止めた見出し（園児名と日付）の高さを、--contact-head-h として文書の根（html）へ渡す（列の .guardian-main も受け継ぐ）。
    * スクロールする枠（1023px までは .guardian-main、ページ全体を送る 1024px 以上は html）がその高さぶんを scroll-padding-top に取り、
@@ -166,6 +173,15 @@ export default function GuardianContactScreen() {
           )
           : <p className="empty">まだ届いていません</p>}
       </section>
+
+      {/* 会話はチャットに一本化する。返事の欄は置かず、ここからその日の連絡帳を引用した個人チャットへ移る（基本設計書「園にたずねる」(4-5)） */}
+      {askRoom && (
+        <section className="contact-section">
+          <Link className="btn contact-wide-button" to={`/guardian/chat?room=${askRoom.room.chat_room_id}&quote_date=${date}`}>
+            <ChatIcon />この日の連絡帳について園にたずねる
+          </Link>
+        </section>
+      )}
     </div>
   );
 }

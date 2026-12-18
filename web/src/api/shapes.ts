@@ -166,11 +166,37 @@ export interface ChatRoomView {
 
 /**
  * メッセージを送るときに付ける引用（園にたずねる）。保護者が個人チャットへ送るときだけ。
- * いまは閲覧のみの場のお知らせ（quote_message_id）だけ。連絡帳の引用（quote_contact_date）は、ここへ足す
+ * 閲覧のみの場のお知らせ（quote_message_id）か、連絡帳の日付（quote_contact_date。YYYY-MM-DD）のどちらか1つ
  * （詳細設計書「チャット」(4-14 (3))「2つの引用を同時に付けない」）
  */
 export interface ChatQuote {
-  quote_message_id: number;
+  quote_message_id?: number;
+  quote_contact_date?: string;
+}
+
+/** まだ読んでいない家庭の保護者1人（詳細設計書「チャット」(4-14 (6))。server/api_chat_unread.go の UnreadGuardian） */
+export interface UnreadGuardian {
+  guardian_name: string;
+  relationship: string;
+  phone_number1: string | null;
+  phone_number2: string | null;
+  contact_order: number;
+}
+
+/** まだ読んでいない家庭1つ（園児ごと） */
+export interface UnreadFamily {
+  child_id: string;
+  child_name: string;
+  class_name: string;
+  guardians: UnreadGuardian[];
+}
+
+/** GET /api/chat/messages/{id}/unread-families の応答（職員だけ。一般は自クラスの家庭だけ。other_class はほかのクラスの家庭があるか） */
+export interface UnreadFamilies {
+  family_total: number;
+  unread_count: number;
+  other_class: boolean;
+  families: UnreadFamily[];
 }
 
 /** 「この連絡について園にたずねる」で開ける個人チャット（園児単位） */

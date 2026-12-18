@@ -8,13 +8,21 @@
  *
  * 文言は設計書から文字で持つ（messages.ts の定数を使わない）。API の規則は tests/napPhysical.test.ts が確かめる。
  */
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../src/App';
 import { SessionProvider } from '../src/session';
 import * as db from '../src/api/mockDb';
 import type { SessionUser } from '../src/api/types';
+
+/*
+ * 画面の描き直しを待つ上限。全部のテストを並べて回す CI では、この画面の読み込みが3秒を超えることがあり
+ * （本線でも同じファイルが 3.7 秒のことも 6 秒のこともある）、園児を選んだあとの見出しが間に合わずに落ちた。
+ * 待つ上限だけを延ばす。確かめる内容は変えない。1つのテストの上限も、その待ちを入れられる長さにする
+ */
+const WAIT_MS = 10000;
+vi.setConfig({ testTimeout: 30000 });
 
 const teacher: SessionUser = {
   account_id: 3, email: 'suzuki@hoiku.example.jp', role: '2', display_name: '鈴木 浩之',
@@ -42,9 +50,9 @@ const weightInput = () => screen.getByLabelText('体重（kg）') as HTMLInputEl
 const rowsOf = (childId: string) => db.physicalRecords.filter((r) => r.child_id === childId && !r.is_deleted);
 
 async function pickChild(name: string) {
-  await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(name) })).toBeTruthy(), { timeout: 3000 });
+  await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(name) })).toBeTruthy(), { timeout: WAIT_MS });
   fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
-  await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeTruthy(), { timeout: 3000 });
+  await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeTruthy(), { timeout: WAIT_MS });
   // 選んだ園児の記録を読み込んで入力欄を初期化するまで待つ。画面は読み込むあいだ前の園児の記録を残すため、描画の有無では見分けられない
   await new Promise((r) => setTimeout(r, 200));
 }
@@ -101,7 +109,7 @@ describe('身体記録画面の入力の誤り（受け入れテスト 05-I001�
     expect(await screen.findByText('入力値が通常の範囲外です。測定値に誤りがないか確認してください。')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/異常値/);
     fireEvent.click(screen.getByRole('button', { name: 'このまま登録する' }));
-    await waitFor(() => expect(rowsOf('C012').some((r) => r.height_cm === 39.9)).toBe(true), { timeout: 3000 });
+    await waitFor(() => expect(rowsOf('C012').some((r) => r.height_cm === 39.9)).toBe(true), { timeout: WAIT_MS });
   });
 
   it('測定日が空のときは、押すと「測定日は必須項目です。」を出す', async () => {
@@ -111,7 +119,7 @@ describe('身体記録画面の入力の誤り（受け入れテスト 05-I001�
     fireEvent.change(heightInput(), { target: { value: '65.0' } });
     fireEvent.change(weightInput(), { target: { value: '7.00' } });
     fireEvent.click(screen.getByRole('button', { name: '登録する' }));
-    expect(await screen.findByText('測定日は必須項目です。', undefined, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('測定日は必須項目です。', undefined, { timeout: WAIT_MS })).toBeTruthy();
   });
 });
 
@@ -124,7 +132,7 @@ describe('身体記録画面の登録の結果・届く旨・免責（受け入�
     fireEvent.change(heightInput(), { target: { value: '75.0' } });
     fireEvent.change(weightInput(), { target: { value: '9.50' } });
     fireEvent.click(screen.getByRole('button', { name: '登録する' }));
-    expect(await screen.findByText('登録しました。保護者が見られる状態です。', undefined, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('登録しました。保護者が見られる状態です。', undefined, { timeout: WAIT_MS })).toBeTruthy();
   });
 
   it('共有範囲の身体測定が「共有しない」なら、「保護者には届きません（共有範囲の設定）」と「登録しました。」', async () => {
@@ -138,7 +146,7 @@ describe('身体記録画面の登録の結果・届く旨・免責（受け入�
       fireEvent.change(heightInput(), { target: { value: '75.0' } });
       fireEvent.change(weightInput(), { target: { value: '9.50' } });
       fireEvent.click(screen.getByRole('button', { name: '登録する' }));
-      expect(await screen.findByText('登録しました。', undefined, { timeout: 3000 })).toBeTruthy();
+      expect(await screen.findByText('登録しました。', undefined, { timeout: WAIT_MS })).toBeTruthy();
     } finally {
       row.setting_value = '1';
     }
@@ -152,7 +160,7 @@ describe('身体記録画面の性別が未回答のとき（受け入れテス�
     child.sex = '9';
     try {
       open(admin);
-      await waitFor(() => expect(screen.getByRole('combobox', { name: 'クラス' })).toBeTruthy(), { timeout: 3000 });
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'クラス' })).toBeTruthy(), { timeout: WAIT_MS });
       await pickChild(child.child_name);
       expect(await screen.findByText('性別が未回答のため成長曲線を表示できません')).toBeTruthy();
     } finally {
@@ -174,14 +182,14 @@ describe('身体記録画面の過去の記録の削除（受け入れテスト 
     cleanup();
 
     open(admin);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'クラス' })).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'クラス' })).toBeTruthy(), { timeout: WAIT_MS });
     const cls = db.classChildren.find((cc) => cc.child_id === childId)!.class_id;
     fireEvent.change(screen.getByRole('combobox', { name: 'クラス' }), { target: { value: String(cls) } });
     const name = db.children.find((c) => c.child_id === childId)!.child_name;
     await pickChild(name);
     const slash = saved.measured_on.replace(/-/g, '/');
     const rowOf = () => screen.queryAllByRole('row').find((r) => r.textContent?.includes(slash));
-    await waitFor(() => expect(rowOf()).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(rowOf()).toBeTruthy(), { timeout: WAIT_MS });
     const row = rowOf()!;
     fireEvent.click(within(row).getByRole('button', { name: /削除/ }));
     const dialog = await screen.findByRole('dialog');
@@ -189,10 +197,10 @@ describe('身体記録画面の過去の記録の削除（受け入れテスト 
     const ops = db.operationLogs.length;
     const buttons = within(dialog).getAllByRole('button', { name: /削除/ });
     fireEvent.click(buttons[buttons.length - 1]);
-    await waitFor(() => expect(rowsOf(childId).some((r) => r.physical_record_id === saved.physical_record_id)).toBe(false), { timeout: 3000 });
+    await waitFor(() => expect(rowsOf(childId).some((r) => r.physical_record_id === saved.physical_record_id)).toBe(false), { timeout: WAIT_MS });
     expect(db.operationLogs.length).toBeGreaterThan(ops);
     expect(db.operationLogs[0].function_type).toBe('5');
     expect(db.operationLogs[0].operation_type).toBe('4');
-    await waitFor(() => expect(rowOf()).toBeUndefined(), { timeout: 3000 });
+    await waitFor(() => expect(rowOf()).toBeUndefined(), { timeout: WAIT_MS });
   });
 });

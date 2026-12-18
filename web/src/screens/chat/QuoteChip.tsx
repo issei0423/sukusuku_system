@@ -10,6 +10,12 @@
  */
 import { CloseIcon } from '../../components/icons';
 
+/** 連絡帳の引用の表示（「10月17日の連絡帳について」。詳細設計書「チャット画面」(2-9 (4)・(7))）。date は YYYY-MM-DD */
+export function contactQuoteText(date: string): string {
+  const [, m, d] = date.split('-').map(Number);
+  return `${m}月${d}日の連絡帳について`;
+}
+
 /** 元のお知らせが取り消されているときの表示（基本設計書「園にたずねる（閲覧のみの場から）」(4-7)） */
 export const QUOTE_RETRACTED_TEXT = '取り消されたメッセージ';
 

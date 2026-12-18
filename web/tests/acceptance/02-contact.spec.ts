@@ -1365,7 +1365,8 @@ test.describe('保護者の閲覧', () => {
     await g.getByRole('button', { name: /送る|送信/ }).last().click();
     await login(page, 'staffSakura');
     await page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: 'チャット' }).click();
-    await page.getByText(`${TARO}の保護者`).first().click();
+    // 職員の一覧の個人チャットは「〇〇（園児名）の園とのやりとり」（図/画面詳細図「チャット画面（職員）」(4-1)。03-chat.spec.ts と同じ）
+    await page.getByText(`${TARO}の園とのやりとり`).first().click();
     const quote = page.getByText(`${mm}月${dd}日の連絡帳について`).last();
     await expect(quote).toBeVisible();
     await quote.click();

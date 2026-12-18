@@ -50,6 +50,10 @@ export const MSG = {
   /* チャットの「園にたずねる」（閲覧のみの場から）の引用の誤り（server/messages.go と同じ。詳細設計書「チャット」(4-14 (3))・「本書で足す文言」(4-1 (6))） */
   quoteUnreadable: '引用したお知らせを開けません。引用を外して送ってください。',
   quoteRetracted: '引用したお知らせは取り消されました。引用を外して送ってください。',
+  // チャットの「まだ読んでいない家庭」（詳細設計書「本書で足す文言」(4-1 (6))。server/messages.go と同じ）
+  unreadFamiliesNotStaffMessage: 'まだ読んでいない家庭は、園が送ったメッセージについてだけ見られます。',
+  unreadFamiliesNone: 'まだ読んでいない家庭はありません。',
+  unreadFamiliesOtherClass: 'ほかのクラスの家庭は、そのクラスの担任か管理者が確かめられます。',
   /* 園からのひとこと・活動のひとこと（server/messages.go と同じ。詳細設計書 (4-5)・「本書で足す文言」(4-1 (6))） */
   facilityEmpty: '園からのひとことを入力してください。',
   facilityTooLong: '園からのひとことは500文字以内で入力してください。',
