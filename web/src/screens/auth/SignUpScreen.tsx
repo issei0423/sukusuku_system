@@ -7,7 +7,7 @@
  * 写真の利用同意は、園児に保護者がまだおらず同意が初期値のままなら選んでもらう（必須）。そうでなければ示すだけ
  * （GitHub Issue #435。2026-12-04 持ち主の判断）。
  * 利用規約とプライバシーポリシーは種別ごとに分けて本文を出し、両方に同意しないと登録できない（項目4・5・12・13）。
- * 緊急連絡先は連絡先1が必須、連絡先2は任意（項目14・15。GitHub Issue #454）。
+ * 緊急連絡先は連絡先1が必須、連絡先2は任意（項目14・15）。「ログイン状態を保持する」は初期値オン（項目16）。GitHub Issue #454。
  */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -62,6 +62,8 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
+  // 「ログイン状態を保持する」。初期値はオン（項目16。保護者用トップ (2-1) の項目4と同じ）。登録を終えたログインに当てる
+  const [remember, setRemember] = useState(true);
   const [phone1, setPhone1] = useState('');
   const [phone2, setPhone2] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +108,7 @@ export default function SignUpScreen() {
         code, email, password, guardian_name: name, relationship,
         terms_agreed: true, terms_version: agreedVersion,
         photo_consent_level: needsPhotoConsentChoice(consentChoice) ? photoConsent ?? undefined : undefined,
-        phone_number1: phones.phone1, phone_number2: phones.phone2 ?? undefined,
+        phone_number1: phones.phone1, phone_number2: phones.phone2 ?? undefined, remember,
       });
       setEntrance('guardian');
       setUser(u);
@@ -219,6 +221,10 @@ export default function SignUpScreen() {
           <Field label={CONTACT_CHANGE_TEXT.signupPhone2Label}>
             <input type="tel" inputMode="tel" value={phone2} autoComplete="tel" onChange={(e) => setPhone2(e.target.value)} />
           </Field>
+          <label>
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            ログイン状態を保持する
+          </label>
           <button className="btn-primary btn-block" type="submit" disabled={busy}>
             <SignUpIcon />{busy ? '登録しています…' : '登録する'}
           </button>

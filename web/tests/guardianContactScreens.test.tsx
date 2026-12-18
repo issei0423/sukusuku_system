@@ -137,6 +137,8 @@ describe('新規登録画面：利用規約とプライバシーポリシーの�
     fireEvent.click(screen.getByRole('checkbox', { name: '利用規約に同意します' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'プライバシーポリシーに同意します' }));
     expect(screen.getByText(CONTACT_CHANGE_TEXT.hint)).toBeTruthy();
+    // 「ログイン状態を保持する」は初期値オン（項目16）
+    expect((screen.getByRole('checkbox', { name: 'ログイン状態を保持する' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByRole('textbox', { name: '保護者の氏名' }), { target: { value: '中村 一郎' } });
     fireEvent.change(screen.getByRole('combobox', { name: '続柄' }), { target: { value: '父' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'メールアドレス' }), { target: { value: 'phone.screen@example.jp' } });
@@ -155,7 +157,7 @@ describe('新規登録画面：利用規約とプライバシーポリシーの�
     fireEvent.change(screen.getByLabelText(/連絡先2/), { target: { value: '03-1111-2222' } });
     fireEvent.click(screen.getByRole('button', { name: '登録する' }));
     await waitFor(() => expect(signUp).toHaveBeenCalled(), { timeout: 3000 });
-    expect(signUp.mock.calls[0][0]).toMatchObject({ phone_number1: '090-1234-5678', phone_number2: '03-1111-2222', terms_agreed: true });
+    expect(signUp.mock.calls[0][0]).toMatchObject({ phone_number1: '090-1234-5678', phone_number2: '03-1111-2222', terms_agreed: true, remember: true });
     const account = await waitFor(() => {
       const a = db.accounts.find((x) => x.email === 'phone.screen@example.jp');
       expect(a).toBeTruthy();

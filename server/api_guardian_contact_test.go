@@ -269,3 +269,30 @@ func TestCurrentTermsCarriesBothDocuments(t *testing.T) {
 		}
 	}
 }
+
+// 新規登録の「ログイン状態を保持する」（画面詳細図「新規登録画面（保護者）」(2-3) 項目16）は、登録を終えたログインに当てる。
+// 付けたときだけ Cookie の保存期間が auth.remember_days（30日）になる
+func TestSignUpRemember(t *testing.T) {
+	a, h := newTestApp(t)
+	maxAgeOf := func(rec interface{ Result() *http.Response }) int {
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == sessionCookie {
+				return c.MaxAge
+			}
+		}
+		t.Fatal("セッションの Cookie が無い")
+		return 0
+	}
+	code := issueCodeFor(t, a, h, "C007")
+	rec := signUpWith(t, h, code, map[string]any{"remember": true})
+	expectStatus(t, rec, http.StatusOK)
+	if got := maxAgeOf(rec); got != 30*24*60*60 {
+		t.Fatalf("保持を付けたときの Cookie の保存期間 = %d 秒, want 30日", got)
+	}
+	code2 := issueCodeFor(t, a, h, "C008")
+	rec = signUpWith(t, h, code2, map[string]any{"remember": false, "email": "signup.test2@example.jp"})
+	expectStatus(t, rec, http.StatusOK)
+	if got := maxAgeOf(rec); got != 0 {
+		t.Fatalf("保持を付けないときの Cookie の保存期間 = %d, want 0（ブラウザを閉じるまで）", got)
+	}
+}

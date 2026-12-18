@@ -503,6 +503,8 @@ type signUpRequest struct {
 	// どちらも数字とハイフンで20文字以内（基本設計書「保護者アカウントの自己登録」(4-3)・「入力項目の制約値」(4-12)）
 	PhoneNumber1 string `json:"phone_number1"`
 	PhoneNumber2 string `json:"phone_number2"`
+	// 「ログイン状態を保持する」（画面詳細図「新規登録画面（保護者）」(2-3) 項目16。初期値はオン）。登録を終えたログインに当てる
+	Remember bool `json:"remember"`
 }
 
 // guardianRelationships は続柄の選択肢（画面詳細図「新規登録画面（保護者）」(2-3) 項目11）
@@ -722,9 +724,9 @@ func (a *app) handleSignUpGuardian(w http.ResponseWriter, r *http.Request) {
 	a.log(accountID, fnAccount, opCreate, "m_account", i64(accountID), s(code.ChildID), nil,
 		s("保護者アカウントを自己登録"))
 
-	// 保護者なので自動ログアウトは課さない。登録の画面には記憶の選択肢が無いため、記憶を付けないログインと同じにする
-	// （【仮置き】web/仮置き値.md）
-	a.sessions.create(w, accountID, "guardian", false, false, a.rememberPeriod())
+	// 保護者なので自動ログアウトは課さない。「ログイン状態を保持する」（項目16）は、登録を終えたログインに当てる
+	// （保護者用トップ (2-1) 項目4のログインと同じ。Cookie の保存期間が auth.remember_days になる）
+	a.sessions.create(w, accountID, "guardian", false, req.Remember, a.rememberPeriod())
 	u, _ := a.loadSessionUser(accountID)
 	writeJSON(w, http.StatusOK, u)
 }

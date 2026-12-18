@@ -415,6 +415,8 @@ const apiAuth = {
     photo_consent_level?: PhotoConsentLevel;
     /** 緊急連絡先。連絡先1は必須、連絡先2は任意（画面詳細図「新規登録画面（保護者）」(2-3) 項目14・15） */
     phone_number1: string; phone_number2?: string;
+    /** 「ログイン状態を保持する」（項目16）。登録を終えたログインに当てる */
+    remember?: boolean;
   }): Promise<SessionUser> {
     const u = await post<SessionUser>('/api/signup', input);
     await loadReferenceFor(u);
