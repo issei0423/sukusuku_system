@@ -285,7 +285,9 @@ test.describe('[guardian] contact 保護者の幅（390×844）', () => {
     // WCAG 2.4.11 フォーカスの非隠蔽（最低限）。GitHub Issue #212
     const errors = await open(page, 'guardian-contact');
     const visited = await walkThrough(page, '.contact-page');
-    expect(visited.at(-1), '家庭からの書く欄を通って、下に止めた「家庭からを送る」まで進んだ').toContain('家庭からを送る');
+    // 末尾の「この日の連絡帳について園にたずねる」（図/画面詳細図「連絡帳画面」(8-3) 項目18。「園から」の下）が、送る帯のあとの最後の停まり先になる
+    expect(visited.at(-1), '最後は「この日の連絡帳について園にたずねる」').toContain('この日の連絡帳について園にたずねる');
+    expect(visited.some((v) => v.includes('家庭からを送る')), '家庭からの書く欄を通って、下に止めた「家庭からを送る」まで進んだ').toBe(true);
     expect(errors, 'ブラウザ実行エラー').toEqual([]);
   });
 
@@ -310,7 +312,9 @@ for (const size of [{ name: 'iPad の縦', width: 768, height: 1024 }, { name: '
       const errors = await open(page, 'guardian-contact');
       const visited = await walkThrough(page, '.contact-page', { whole: true });
       expect(visited, '連絡事項の欄を通った').toContainEqual(expect.stringMatching(/^textarea /));
-      expect(visited.at(-1), '家庭からの書く欄を通って、下に止めた「家庭からを送る」まで進んだ').toContain('家庭からを送る');
+      // 末尾の「この日の連絡帳について園にたずねる」（図/画面詳細図「連絡帳画面」(8-3) 項目18。「園から」の下）が、送る帯のあとの最後の停まり先になる
+    expect(visited.at(-1), '最後は「この日の連絡帳について園にたずねる」').toContain('この日の連絡帳について園にたずねる');
+    expect(visited.some((v) => v.includes('家庭からを送る')), '家庭からの書く欄を通って、下に止めた「家庭からを送る」まで進んだ').toBe(true);
       expect(errors, 'ブラウザ実行エラー').toEqual([]);
     });
   });
