@@ -26,7 +26,7 @@ import type {
   CalendarEvent, CalendarMonth, CalendarEventInput, CurrentTerms, Guardian,
   ContactHomeRecord, ContactEventRecord, ContactClassRecord, ContactFacilityRecord, NapSleepRecord, NapExclusionRecord,
 } from './types';
-import type { ContactPhotoRecord, PhotoConsentLevel, GuardianChild } from './types';
+import type { ContactPhotoRecord, PhotoConsentLevel, GuardianChild, MisdeliveryRecord } from './types';
 import type { ContactPhoto, SendPhotoInput, SendPhotoResult, PendingDiary } from './shapes';
 import { photoConsentMessage } from '../messages';
 import {
