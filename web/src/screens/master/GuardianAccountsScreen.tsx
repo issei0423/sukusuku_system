@@ -11,6 +11,10 @@
  * 内は「紐づけを戻す」（誤って解除したとき）と「結び直す」（親権の変更・家庭の事情で解除したあとに改めて結ぶとき）を並べ、
  * 過ぎたら「結び直す」だけを出す。最後の紐づけを解除してアカウントが止まった保護者はログインできず、新しい招待コードを
  * 使えないので、改めて結ぶ道は「結び直す」になる（照合 c5-04 と頭役の決め。【仮置き】web/仮置き値.md）。
+ *
+ * 列は図/画面詳細図「保護者アカウント管理画面（管理者）」(7-8) 項目3のとおり：保護者・ログインID・連絡先1・連絡先2・紐づく園児・規約・状態・操作。
+ * 紐づく園児の列に、紐づけごとの状態と連絡順（項目11。1〜99 の数。値を直して Enter か入力欄を離れると保存する）を、
+ * 操作の列に、紐づけごとのボタン（解除・結び直す・紐づけを戻す。項目6・10・13）を置く。
  */
 import { useState } from 'react';
 import { useAsync } from '../../hooks';
@@ -20,6 +24,7 @@ import { Loading, ErrorBox, Empty, Alert, Tag } from '../../components/ui';
 import { ConfirmDialog, notify } from '../../components/feedback';
 import { ACCOUNT_STATUS, LINK_STATUS, RESTORE_LINK_DAYS } from '../../api/codes';
 import { formatYMD, today } from '../../api/util';
+import { MSG } from '../../messages';
 
 /**
  * 終了した紐づけを、いま「紐づけを戻す」（解除のあいだも読める形）で戻せるか。過ぎていれば「結び直す」。
@@ -36,6 +41,35 @@ type Pending =
   | ({ kind: 'end' } & LinkTarget)
   | ({ kind: 'restore' } & LinkTarget)
   | ({ kind: 'relink' } & LinkTarget);
+
+/**
+ * 紐づけごとの連絡順の入力（項目11）。緊急時に何番目にかけるかを管理者が決める（保護者の画面では変えない）。
+ * 値を直して Enter か入力欄を離れると保存する。範囲（1〜99 の整数）の外は、保存せずに文を出す（サーバも同じ検査をする）。
+ * 重なりは拒まない（並びは連絡順、保護者の ID）
+ */
+function ContactOrderInput({ value, label, onSave, onInvalid }: {
+  value: number; label: string; onSave: (n: number) => void; onInvalid: (message: string) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const commit = () => {
+    if (text === String(value)) return;
+    const n = Number(text);
+    if (text.trim() === '' || !Number.isInteger(n) || n < 1 || n > 99) {
+      onInvalid(MSG.contactOrderRange);
+      setText(String(value));
+      return;
+    }
+    onSave(n);
+  };
+  return (
+    <span className="guardian-order">
+      <span aria-hidden="true">連絡順</span>
+      <input type="number" min={1} max={99} step={1} inputMode="numeric" aria-label={label} value={text}
+        onChange={(e) => setText(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
+    </span>
+  );
+}
 
 export default function GuardianAccountsScreen() {
   const { user } = useSession();
@@ -61,6 +95,15 @@ export default function GuardianAccountsScreen() {
       }
       setTick((n) => n + 1);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); setPending(null); }
+  };
+
+  // 連絡順の保存（項目11）。操作ログへ記録するのはサーバ（server/api_admin.go の handleGuardianContactOrder）
+  const saveOrder = async (guardianId: string, childId: string, guardianName: string, childName: string, n: number) => {
+    setError(null);
+    try {
+      await api.setGuardianContactOrder(user!, guardianId, childId, n);
+      notify(`${guardianName} さんの ${childName} の連絡順を ${n} にしました`);
+    } catch (e) { setError((e as Error).message); } finally { setTick((x) => x + 1); }
   };
 
   const notAgreed = data?.filter((r) => !r.termsAgreed) ?? [];
@@ -89,72 +132,89 @@ export default function GuardianAccountsScreen() {
         {data && data.length > 0 && (
           <table className="list">
             <thead>
-              <tr><th scope="col">保護者</th><th scope="col">ログインID</th><th scope="col">電話番号</th><th scope="col">紐づく園児</th><th scope="col">規約</th><th scope="col">状態</th></tr>
+              <tr>
+                <th scope="col">保護者</th><th scope="col">ログインID</th><th scope="col">連絡先1</th><th scope="col">連絡先2</th>
+                <th scope="col">紐づく園児</th><th scope="col">規約</th><th scope="col">状態</th><th scope="col">操作</th>
+              </tr>
             </thead>
             <tbody>
-              {data.map((r) => (
-                <tr key={r.guardian.guardian_id}>
-                  <td className="nowrap">{r.guardian.guardian_name}</td>
-                  <td className="nowrap muted">{r.account.email}</td>
-                  <td className="nowrap">
-                    {r.guardian.phone_number1 ?? '―'}
-                    {r.guardian.phone_number2 && <div className="muted">{r.guardian.phone_number2}</div>}
-                  </td>
-                  <td>
-                    {r.links.length === 0 && <span className="muted">―</span>}
-                    {r.links.map((l) => {
-                      const base = {
-                        guardianId: r.guardian.guardian_id, childId: l.child_id,
-                        guardianName: r.guardian.guardian_name, childName: l.child_name,
-                        last: r.activeLinks === 1, stopped: r.account.status === '2',
-                        restorable: canRestore(l.restore_until),
-                      };
-                      return (
+              {data.map((r) => {
+                const baseOf = (l: (typeof r.links)[number]) => ({
+                  guardianId: r.guardian.guardian_id, childId: l.child_id,
+                  guardianName: r.guardian.guardian_name, childName: l.child_name,
+                  last: r.activeLinks === 1, stopped: r.account.status === '2',
+                  restorable: canRestore(l.restore_until),
+                });
+                return (
+                  <tr key={r.guardian.guardian_id}>
+                    <td className="nowrap">{r.guardian.guardian_name}</td>
+                    <td className="nowrap muted">{r.account.email}</td>
+                    <td className="nowrap">{r.guardian.phone_number1 ?? '―'}</td>
+                    <td className="nowrap">{r.guardian.phone_number2 ?? '―'}</td>
+                    <td>
+                      {r.links.length === 0 && <span className="muted">―</span>}
+                      {r.links.map((l) => (
                         <div key={l.child_id} className="row guardian-link-row">
                           <span>{l.child_name}（{l.relationship}）</span>
                           <Tag label={LINK_STATUS[l.link_status]}
                             className={l.link_status === '1' ? 'tag-plain' : 'tag-draft'} />
-                          {l.link_status === '1' && (
-                            <button className="btn-sm btn-quiet btn-danger" onClick={() => setPending({ kind: 'end', ...base })}>
-                              解除
-                            </button>
-                          )}
                           {l.ended_at && <span className="weak">（{formatYMD(l.ended_at.slice(0, 10))} 終了）</span>}
-                          {/* 終了した紐づけには「結び直す」を出す（解除していたあいだのやりとりは読めない。【仮置き】web/仮置き値.md）。
-                              期間の内は「紐づけを戻す」を後ろに並べる。戻すのは誤って解除したときだけで、解除のあいだのやりとりも読ませるので、
-                              警告のテキストボタン（.btn-quiet.btn-danger）にし、違いを下の文で添える（ボタンの説明にもする。見直し m7c-05） */}
-                          {l.link_status === '2' && (
-                            <button className="btn-sm btn-quiet" onClick={() => setPending({ kind: 'relink', ...base })}>
-                              結び直す
-                            </button>
-                          )}
-                          {l.link_status === '2' && canRestore(l.restore_until) && (
-                            <>
-                              <button className="btn-sm btn-quiet btn-danger" aria-describedby={`restore-hint-${r.guardian.guardian_id}-${l.child_id}`}
-                                onClick={() => setPending({ kind: 'restore', ...base })}>
-                                紐づけを戻す
-                              </button>
-                              <p id={`restore-hint-${r.guardian.guardian_id}-${l.child_id}`} className="guardian-link-hint muted">
-                                誤って解除したときだけ。戻すと解除中のやりとりも読めます
-                              </p>
-                            </>
-                          )}
+                          <ContactOrderInput key={`${l.child_id}-${l.contact_order}`} value={l.contact_order}
+                            label={`連絡順（${l.child_name}）`} onInvalid={setError}
+                            onSave={(n) => saveOrder(r.guardian.guardian_id, l.child_id, r.guardian.guardian_name, l.child_name, n)} />
                         </div>
-                      );
-                    })}
-                  </td>
-                  <td className="nowrap">
-                    {r.termsAgreed
-                      ? <Tag label="同意済" />
-                      : <Tag label="未同意" className="tag-applied" />}
-                  </td>
-                  <td className="nowrap">
-                    {/* ふつうの状態（有効・同意済・紐づけの有効）は plain。緑は済んだことを知らせる所だけ（見直し m7a-03） */}
-                    <Tag label={ACCOUNT_STATUS[r.account.status]}
-                      className={r.account.status === '1' ? 'tag-plain' : 'tag-draft'} />
-                  </td>
-                </tr>
-              ))}
+                      ))}
+                    </td>
+                    <td className="nowrap">
+                      {r.termsAgreed
+                        ? <Tag label="同意済" />
+                        : <Tag label="未同意" className="tag-applied" />}
+                    </td>
+                    <td className="nowrap">
+                      {/* ふつうの状態（有効・同意済・紐づけの有効）は plain。緑は済んだことを知らせる所だけ（見直し m7a-03） */}
+                      <Tag label={ACCOUNT_STATUS[r.account.status]}
+                        className={r.account.status === '1' ? 'tag-plain' : 'tag-draft'} />
+                    </td>
+                    <td>
+                      {r.links.length === 0 && <span className="muted">―</span>}
+                      {r.links.map((l) => {
+                        const base = baseOf(l);
+                        const none = l.link_status === '3';
+                        return (
+                          <div key={l.child_id} className="row guardian-action-row">
+                            <span className="muted">{l.child_name}</span>
+                            {l.link_status === '1' && (
+                              <button className="btn-sm btn-quiet btn-danger" onClick={() => setPending({ kind: 'end', ...base })}>
+                                解除
+                              </button>
+                            )}
+                            {/* 終了した紐づけには「結び直す」を出す（解除していたあいだのやりとりは読めない。【仮置き】web/仮置き値.md）。
+                                期間の内は「紐づけを戻す」を後ろに並べる。戻すのは誤って解除したときだけで、解除のあいだのやりとりも読ませるので、
+                                警告のテキストボタン（.btn-quiet.btn-danger）にし、違いを下の文で添える（ボタンの説明にもする。見直し m7c-05） */}
+                            {l.link_status === '2' && (
+                              <button className="btn-sm btn-quiet" onClick={() => setPending({ kind: 'relink', ...base })}>
+                                結び直す
+                              </button>
+                            )}
+                            {l.link_status === '2' && canRestore(l.restore_until) && (
+                              <>
+                                <button className="btn-sm btn-quiet btn-danger" aria-describedby={`restore-hint-${r.guardian.guardian_id}-${l.child_id}`}
+                                  onClick={() => setPending({ kind: 'restore', ...base })}>
+                                  紐づけを戻す
+                                </button>
+                                <p id={`restore-hint-${r.guardian.guardian_id}-${l.child_id}`} className="guardian-link-hint muted">
+                                  誤って解除したときだけ。戻すと解除中のやりとりも読めます
+                                </p>
+                              </>
+                            )}
+                            {none && <span className="muted">―</span>}
+                          </div>
+                        );
+                      })}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}

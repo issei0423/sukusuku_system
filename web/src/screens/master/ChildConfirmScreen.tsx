@@ -22,6 +22,7 @@ import { formatYMD, formatAge, today } from '../../api/util';
 import type { ChildInput } from '../../api/client';
 import type { Child } from '../../api/types';
 import { BackIcon, SaveIcon } from '../../components/icons';
+import ChildGuardiansSection from './ChildGuardiansSection';
 
 export default function ChildConfirmScreen() {
   const { user } = useSession();
@@ -127,6 +128,9 @@ export default function ChildConfirmScreen() {
           </tbody>
         </table>
       </section>
+
+      {/* 保護者と緊急連絡先（図/画面詳細図 (7-2) 項目22）。変えられない。連絡順の変更は保護者アカウント管理画面で行う */}
+      {mode === 'edit' && <ChildGuardiansSection childId={form.child_id} />}
 
       <div className="row-end adm-form-actions">
         {/* 入力していた内容を持って戻る。戻るたびに打ち直させない（GitHub Issue #120） */}

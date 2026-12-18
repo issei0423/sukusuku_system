@@ -138,6 +138,15 @@
 .guardian-link-row { gap: var(--sp-2); }
 .guardian-link-hint { flex-basis: 100%; margin: 0; }
 
+/* 紐づく園児の列の連絡順の入力と、操作の列（紐づけごとの解除・結び直す・紐づけを戻す） */
+.guardian-order { display: inline-flex; gap: var(--sp-1); align-items: center; }
+.guardian-order input { width: 4.5rem; }
+.guardian-action-row { gap: var(--sp-2); }
+
+/* ============ 園児情報の「保護者と緊急連絡先」の区画（screens/master/ChildGuardiansSection.tsx）============ */
+.child-guardians { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
+.child-guardian { gap: var(--sp-2) var(--sp-3); padding: var(--sp-1) 0; }
+
 /* ============ 招待コードの配布用の出力（screens/master/InvitationCodesScreen.tsx）============ */
 /* 見出し（お子さまのお名前・招待コード・登録の手順）は 14px の太字、手順は本文（16px・行間 1.7）。1枚ずつ切り分けるので、切り取り線（破線）で囲む */
 .adm .card.invite-sheet { padding: var(--sp-4); border: 2px dashed var(--c-border); border-radius: 0; }
