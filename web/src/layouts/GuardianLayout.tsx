@@ -7,8 +7,8 @@
  * ホーム・〇〇（園児名）の連絡帳・〇〇の成長の記録（園児ごと。1人なら「連絡帳」）・チャット・お知らせ・お子さまの追加・
  * AI の下書きの利用（園が有効にしているとき）・園からの日誌・パスワードの変更・利用規約・ログアウト。
  * ログアウトはメニュー内に置く（基本設計書「画面基本構成」(3-5)）。
- * 置かない項目：「連絡先の変更」は、サーバの経路（POST /api/guardian/contact。詳細設計書「連絡先の変更」(4-15 (2))）がまだ無い第2段なので置かない
- * （表では「常に」。経路ができたら dialogItems に足す）。「通知の設定」は【要決定】Web Push を作るかどうかが決まるまで置かない。
+ * 「連絡先の変更」は表では「常に」置く項目で、ダイアログで開く（POST /api/guardian/contact。詳細設計書「連絡先の変更」(4-15 (2))）。
+ * 置かない項目：「通知の設定」は【要決定】Web Push を作るかどうかが決まるまで置かない。
  *
  * 【仮置き】PC の幅（1024px 以上）では、下のタブを出さず、左の欄に同じ4つの行き先とメニューの項目を並べる（常に出す）。
  * 設計は保護者の画面をスマートフォン・縦向き・シングルカラムとだけ定め、PC で開いたときの見せ方を
@@ -31,14 +31,15 @@ import { api, settingText } from '../api/client';
 import type { GuardianHomeRow } from '../api/shapes';
 import { BellIcon } from '../components/ui';
 import {
-  TodayIcon, CalendarIcon, ChatIcon, ContactBookIcon, DiaryIcon, GrowthIcon, AddChildIcon, AiDraftIcon, PasswordIcon, TermsIcon, LogoutIcon, MenuIcon, CloseIcon, CallIcon,
+  TodayIcon, CalendarIcon, ChatIcon, ContactBookIcon, DiaryIcon, GrowthIcon, AddChildIcon, ContactInfoIcon, AiDraftIcon, PasswordIcon, TermsIcon, LogoutIcon, MenuIcon, CloseIcon, CallIcon,
 } from '../components/icons';
 import { ConfirmDialog, ToastHost } from '../components/feedback';
 import ConnectionBanner from '../components/ConnectionBanner';
 import AiOptOutDialog from '../components/AiOptOutDialog';
 import AddChildDialog from '../components/AddChildDialog';
+import ContactChangeDialog from '../components/ContactChangeDialog';
 import ScreenErrorBoundary from '../components/ScreenErrorBoundary';
-import { AI_OPT_OUT_TEXT, ADD_CHILD_TEXT } from '../messages';
+import { AI_OPT_OUT_TEXT, ADD_CHILD_TEXT, CONTACT_CHANGE_TEXT } from '../messages';
 import { UnsavedInputContext, useUnsavedInputTracker } from '../unsavedInput';
 import { GuardianChildContext, readSelectedChild, writeSelectedChild } from '../guardianChild';
 
@@ -90,7 +91,7 @@ interface Destination {
 }
 
 export default function GuardianLayout() {
-  const { user, logout } = useSession();
+  const { user, setUser, logout } = useSession();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -98,6 +99,8 @@ export default function GuardianLayout() {
   const [aiOptOutOpen, setAiOptOutOpen] = useState(false);
   // 「お子さまの追加」のダイアログ（詳細設計書「お子さまの追加」(2-15 (2))）
   const [addChildOpen, setAddChildOpen] = useState(false);
+  // 「連絡先の変更」のダイアログ（詳細設計書「連絡先の変更」(2-15 (3))）
+  const [contactOpen, setContactOpen] = useState(false);
   // 画面を開き直すための番号。お子さまを追加したら進め、保護者ホームを読み直させる（その園児の区画が増える）
   const [screenKey, setScreenKey] = useState(0);
   // 保存していない入力があるときに出す、ログアウトの確認（基本設計書「ログアウト」(4-3)。GitHub Issue #170）
@@ -234,8 +237,8 @@ export default function GuardianLayout() {
 
   /*
    * ダイアログを開く項目。画面は移らない（図/画面詳細図「保護者（スマートフォン）」(1-2) の項目15・18）。
-   * 並びは設計の「お子さまの追加・連絡先の変更・通知の設定・AI の下書きの利用」の位置（連絡先の変更は
-   * 経路がまだ無い第2段、通知の設定は【要決定】Web Push を作るかどうか。どちらもまだ画面が無いので置かない。この画面の頭のコメント）。
+   * 並びは設計の「お子さまの追加・連絡先の変更・通知の設定・AI の下書きの利用」の位置（通知の設定は【要決定】Web Push を作るかどうか。
+   * まだ画面が無いので置かない。この画面の頭のコメント）。
    * お子さまの追加は常に置く。AI の下書きの利用は、区画を読めるまでは押させない（ダイアログの園児と初期値は区画から作る）。
    * ドロワーでは、メニューを閉じてから開く（close）
    */
@@ -243,6 +246,8 @@ export default function GuardianLayout() {
     <>
       <button type="button" className="drawer-item" aria-haspopup="dialog"
         onClick={() => { close(); setAddChildOpen(true); }}><AddChildIcon />{ADD_CHILD_TEXT.title}</button>
+      <button type="button" className="drawer-item" aria-haspopup="dialog"
+        onClick={() => { close(); setContactOpen(true); }}><ContactInfoIcon />{CONTACT_CHANGE_TEXT.title}</button>
       {aiEnabled && (
         <button type="button" className="drawer-item" aria-haspopup="dialog" disabled={!home.data}
           onClick={() => { close(); setAiOptOutOpen(true); }}><AiDraftIcon />{AI_OPT_OUT_TEXT.title}</button>
@@ -331,6 +336,17 @@ export default function GuardianLayout() {
 
       {addChildOpen && (
         <AddChildDialog user={user} onAdded={onChildAdded} onClose={() => setAddChildOpen(false)} />
+      )}
+
+      {contactOpen && (
+        <ContactChangeDialog user={user}
+          onSaved={(p1, p2) => {
+            // ログイン中の利用者の連絡先を入れ替える（次に開いたときの初期値）。連絡先2が空なら持たない（GET /api/me と同じ）
+            const { phone_number2: _drop, ...rest } = user;
+            setUser({ ...rest, phone_number1: p1, ...(p2 ? { phone_number2: p2 } : {}) });
+            setContactOpen(false);
+          }}
+          onClose={() => setContactOpen(false)} />
       )}
 
       {confirmLogout && (

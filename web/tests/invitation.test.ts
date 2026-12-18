@@ -41,7 +41,7 @@ describe('招待コード', () => {
     const code = await api.issueOneInvitationCode(admin, 'C005', 30);
     await api.signUpGuardian({
       code, email: 'test.parent1@example.jp', password: 'kubota-pass-5678',
-      guardian_name: '久保田 一郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      guardian_name: '久保田 一郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     });
     // 使用と同時に status を使用済みにする
     expect(db.invitationCodes.find((c) => c.code === code)?.status).toBe('2');
@@ -49,7 +49,7 @@ describe('招待コード', () => {
     // 使ったコードでの2つ目の登録は、使用済みの文で断る（新規登録の送信も確認と同じ4つの文言。決めたこと D-52）
     await expect(api.signUpGuardian({
       code, email: 'test.parent2@example.jp', password: 'kubota-pass-5678',
-      guardian_name: '久保田 花子', relationship: '母', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      guardian_name: '久保田 花子', relationship: '母', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     })).rejects.toThrow(MSG.invitationUsed);
   });
 
@@ -79,7 +79,7 @@ describe('招待コード', () => {
     const code = await api.issueOneInvitationCode(admin, 'C006', 30);
     await expect(api.signUpGuardian({
       code, email: 'suzuki@hoiku.example.jp', password: 'kubota-pass-5678',
-      guardian_name: '重複 太郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      guardian_name: '重複 太郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     })).rejects.toThrow('このメールアドレスは既に登録されています。');
   });
 });
@@ -89,7 +89,7 @@ describe('保護者の紐づけ', () => {
     const code = await api.issueOneInvitationCode(admin, 'C007', 30);
     const u = await api.signUpGuardian({
       code, email: 'test.parent3@example.jp', password: 'kubota-pass-5678',
-      guardian_name: '中村 二郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      guardian_name: '中村 二郎', relationship: '父', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     });
     expect(u.guardian_id).toBeTruthy();
 
@@ -149,7 +149,7 @@ describe('招待コードの入力形式とメールアドレスの検査', () =
 
   it('メールアドレスが空・形式の誤りのままでは登録できない', async () => {
     const base = { code: unused().code, password: 'pass12345', guardian_name: '検査 太郎', relationship: '父',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     };
     await expect(api.signUpGuardian({ ...base, email: '' })).rejects.toThrow(/メールアドレスを入力/);
     await expect(api.signUpGuardian({ ...base, email: '   ' })).rejects.toThrow(/メールアドレスを入力/);

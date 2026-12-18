@@ -408,7 +408,7 @@ describe('利用規約の同意履歴（基本設計書「同意履歴（t_terms
     const code = await api.issueOneInvitationCode(admin, 'C002', 30);
     const u = await api.signUpGuardian({
       code, email: 'rireki@example.jp', password: 'pass12345', guardian_name: '履歴 確認', relationship: '母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     });
     expect(db.termsAgreements.filter((x) => x.account_id === u.account_id).length).toBe(1);
   });
@@ -444,7 +444,7 @@ describe('設計の決定を反映したもの（基本設計書 第2.3版）', 
     const code = await api.issueOneInvitationCode(admin, 'C001', 30);
     const grandma = await api.signUpGuardian({
       code, email: 'sobo@example.jp', password: 'pass12345', guardian_name: '西田 和子', relationship: '祖母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     });
     /*
      * 登録より前か後かは、送った日時と登録した日時で決まる。件数を決め打ちせず、日時で分けて確かめる。

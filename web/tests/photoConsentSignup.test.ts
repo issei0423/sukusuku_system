@@ -32,7 +32,7 @@ type SignUpInput = Parameters<typeof api.signUpGuardian>[0];
 function signUpInput(code: string, overrides: Record<string, unknown> = {}): SignUpInput {
   const base: Record<string, unknown> = {
     code, email: 'consent.signup@example.jp', password: 'signup-5678', guardian_name: '検査 太郎', relationship: '母',
-    terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, ...overrides,
+    terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000', ...overrides,
   };
   for (const [k, v] of Object.entries(base)) if (v === undefined) delete base[k];
   return base as unknown as SignUpInput;

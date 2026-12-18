@@ -333,7 +333,7 @@ run('Go サーバとの結合', () => {
       await expect(http.api.verifyInvitationCode(code.replace(/-/g, '').toLowerCase())).resolves.toBeTruthy();
       // 規約への同意（いまの版）を添える。同意の無い登録は受け付けない（GitHub Issue #170）
       const { terms_version } = await http.api.currentTerms();
-      const base = { code, password: 'pass12345', guardian_name: '検査 太郎', relationship: '父', terms_agreed: true, terms_version };
+      const base = { code, password: 'pass12345', guardian_name: '検査 太郎', relationship: '父', terms_agreed: true, terms_version, phone_number1: '090-0000-0000' };
       // ログイン中は新規登録を受け付けない（GitHub Issue #159）
       await expect(http.api.signUpGuardian({ ...base, email: 'taro@example.jp' })).rejects.toThrow(/already_logged_in/);
       // 登録は、ログインしていない端末から行う

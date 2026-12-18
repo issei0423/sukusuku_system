@@ -76,7 +76,7 @@ func TestMarkReadSkipsMessagesBeforeJoined(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := send(t, h, nil, "POST", "/api/signup", `{"code":"`+issued.Code+`","email":"endo.haha@example.jp",
-		"password":"endo-5678","guardian_name":"遠藤 母","relationship":"母","terms_agreed":true,"terms_version":"1.1"}`)
+		"password":"endo-5678","guardian_name":"遠藤 母","relationship":"母","terms_agreed":true,"terms_version":"1.1","phone_number1":"090-0000-0000"}`)
 	expectStatus(t, rec, http.StatusOK)
 	haha := sessionCookieOf(t, rec)
 

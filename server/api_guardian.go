@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -12,7 +13,7 @@ import (
 どれも保護者だけ（職員が呼んだら 403「保護者のみが行えます」。詳細設計書「本書で足す文言」(4-1 (6))）。
 モックは web/src/api/mock.ts の guardianApi が同じ規則を持つ。片方だけ直すと食い違う。
 
-本版は「お子さまの追加」(4-15 (1)) と「AI の下書きの利用」(4-15 (3)) を置く。連絡先の変更 (4-15 (2)) は実装の順番の 15 の残り。
+本版は「お子さまの追加」(4-15 (1))・「連絡先の変更」(4-15 (2))・「AI の下書きの利用」(4-15 (3)) を置く。
 */
 
 // ---- お子さまの追加（詳細設計書「お子さまの追加」(4-15 (1))、基本設計書「お子さまの追加（園児の追加紐づけ）」(4-3)） ----
@@ -490,4 +491,105 @@ func (a *app) guardianAiOptOut(u *SessionUser, childID string) bool {
 	var v int
 	a.db.QueryRow(`SELECT ai_opt_out FROM t_guardian_child WHERE guardian_id = ? AND child_id = ?`, u.guardian(), childID).Scan(&v)
 	return v != 0
+}
+
+// ---- 連絡先の変更（詳細設計書「連絡先の変更」(4-15 (2))、基本設計書「連絡先の変更」(4-3)） ----
+
+// phoneMax は連絡先の上限の文字数（基本設計書「入力項目の制約値」(4-12)「保護者の連絡先1・連絡先2」：数字とハイフンで20文字以内）
+const phoneMax = 20
+
+var phonePattern = regexp.MustCompile(`^[0-9-]+$`)
+
+// 操作ログの変更前後に入れる項目の名前（詳細設計書「連絡先の変更」(4-15 (2))）
+const (
+	phone1LogField = "連絡先1"
+	phone2LogField = "連絡先2"
+)
+
+// validateGuardianPhones は、連絡先1・2を検査する（新規登録と、メニューの「連絡先の変更」が同じ規則を使う。
+// 画面とモックは web/src/api/mock.ts の validateGuardianPhones）。
+// 連絡先1は必須（空は msgPhone1Missing）、どちらも数字とハイフンで20文字以内（msgPhoneShape）。前後の空白は落とす。
+// 連絡先2は空なら nil（null）を返す。誤りがあれば、その文言を返す
+func validateGuardianPhones(phone1, phone2 string) (p1 string, p2 *string, msg string) {
+	p1 = strings.TrimSpace(phone1)
+	p2s := strings.TrimSpace(phone2)
+	if p1 == "" {
+		return "", nil, msgPhone1Missing
+	}
+	if tooLong(p1, phoneMax) || !phonePattern.MatchString(p1) {
+		return "", nil, msgPhoneShape
+	}
+	if p2s == "" {
+		return p1, nil, ""
+	}
+	if tooLong(p2s, phoneMax) || !phonePattern.MatchString(p2s) {
+		return "", nil, msgPhoneShape
+	}
+	return p1, &p2s, ""
+}
+
+// phoneValue は、操作ログに入れる電話番号の値（空は null）
+func phoneValue(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+/*
+POST /api/guardian/contact（詳細設計書「連絡先の変更」(4-15 (2))）。要求 { phone_number1, phone_number2 } → Guardian。
+
+  - 保護者だけ（職員は 403「保護者のみが行えます」）。猶予期間中の保護者も変えられる（自分のアカウントの情報であり、園からの連絡に使うため）
+  - phone_number1 は必須（400 msgPhone1Missing）。どちらも数字とハイフンで20文字以内（400 msgPhoneShape）。phone_number2 は空なら null
+  - 書けるのは自分の行（m_guardian）だけ。連絡順は変えない（管理者が決める。基本設計書「連絡先の変更」(4-3)）
+  - 操作ログ：7・2（m_guardian、target_id は保護者のアカウント、変更前後は {"連絡先1": …, "連絡先2": …} の変わった項目だけ）。
+    【仮置き】何も変わらなかったときは残さない（AI の下書きの利用と同じ。web/仮置き値.md）。知らせは送らない
+*/
+func (a *app) handleGuardianContact(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if !u.isGuardian() || u.GuardianID == nil {
+		writeForbidden(w, msgGuardianOnly)
+		return
+	}
+	var in struct {
+		PhoneNumber1 string `json:"phone_number1"`
+		PhoneNumber2 string `json:"phone_number2"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	p1, p2, msg := validateGuardianPhones(in.PhoneNumber1, in.PhoneNumber2)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	var old1, old2 sql.NullString
+	if err := a.db.QueryRow(`SELECT phone_number1, phone_number2 FROM m_guardian WHERE guardian_id = ?`, *u.GuardianID).Scan(&old1, &old2); err != nil {
+		writeErr(w, http.StatusInternalServerError, msgContactSaveFailed)
+		return
+	}
+	at := now()
+	var p2v any
+	if p2 != nil {
+		p2v = *p2
+	}
+	if _, err := a.db.Exec(`UPDATE m_guardian SET phone_number1 = ?, phone_number2 = ?, updated_at = ? WHERE guardian_id = ?`,
+		p1, p2v, at, *u.GuardianID); err != nil {
+		writeErr(w, http.StatusInternalServerError, msgContactSaveFailed)
+		return
+	}
+	before := []field{{phone1LogField, phoneValue(nullStr(old1))}, {phone2LogField, phoneValue(nullStr(old2))}}
+	after := []field{{phone1LogField, p1}, {phone2LogField, phoneValue(p2)}}
+	if b, af := changedFields(before, after); af != "{}" {
+		a.log(u.AccountID, fnAccount, opUpdate, "m_guardian", i64(u.AccountID), nil, s(b), s(af))
+	}
+	var name, created string
+	a.db.QueryRow(`SELECT guardian_name, created_at FROM m_guardian WHERE guardian_id = ?`, *u.GuardianID).Scan(&name, &created)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"guardian_id": *u.GuardianID, "account_id": u.AccountID, "guardian_name": name,
+		"phone_number1": p1, "phone_number2": p2v, "created_at": created, "updated_at": at,
+	})
 }
