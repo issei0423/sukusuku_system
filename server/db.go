@@ -102,6 +102,9 @@ func openDB(path string) (*sql.DB, error) {
 	if err := ensureDesignColumns(db); err != nil {
 		return nil, err
 	}
+	if err := ensureGuardianPhones(db); err != nil {
+		return nil, err
+	}
 	if err := ensureHandouts(db); err != nil {
 		return nil, err
 	}
@@ -260,6 +263,69 @@ func pruneStaleDBs(path string) {
 			}
 		}
 	}
+}
+
+/*
+ensureGuardianPhones は、保護者の電話番号の列（m_guardian）を、以前に作られたデータベースから新しい形へ移す。
+
+以前は電話番号が1列（phone_number）だった。これを phone_number1（優先）に名前を変え、phone_number2（予備）を足す
+（基本設計書「いまのデータの移し方」(5-1)・「保護者（m_guardian）」、詳細設計書「既存の DB の移し方」(5-4) の 9）。
+
+  - phone_number1 には NOT NULL を付けない。移しで電話の無い行が残るため、起動の自動の移しでは埋める人がいない。
+    仮の番号は入れない。必須は、新規登録と連絡先の変更の検査で守る
+  - 空の phone_number1 の行は、起動のたびに保護者の ID の一覧をログへ出す（保護者が連絡先の変更で入れる）
+  - 列の名前の変更・列の追加は、無いときだけ行う（何度動いても同じ）
+*/
+func ensureGuardianPhones(db *sql.DB) error {
+	has := func(col string) (bool, error) {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('m_guardian') WHERE name = ?`, col).Scan(&n); err != nil {
+			return false, err
+		}
+		return n > 0, nil
+	}
+	hasOld, err := has("phone_number")
+	if err != nil {
+		return err
+	}
+	hasNew1, err := has("phone_number1")
+	if err != nil {
+		return err
+	}
+	if hasOld && !hasNew1 {
+		if _, err := db.Exec(`ALTER TABLE m_guardian RENAME COLUMN phone_number TO phone_number1`); err != nil {
+			return fmt.Errorf("保護者の電話番号の列の名前を変えられません: %w", err)
+		}
+	}
+	hasNew2, err := has("phone_number2")
+	if err != nil {
+		return err
+	}
+	if !hasNew2 {
+		if _, err := db.Exec(`ALTER TABLE m_guardian ADD COLUMN phone_number2 TEXT`); err != nil {
+			return fmt.Errorf("保護者の予備の電話番号の列を足せません: %w", err)
+		}
+	}
+	rows, err := db.Query(`SELECT guardian_id FROM m_guardian WHERE phone_number1 IS NULL OR TRIM(phone_number1) = '' ORDER BY guardian_id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		log.Printf("電話番号（優先）が空の保護者が %d 人います（保護者が連絡先の変更で入れます）: %s", len(ids), strings.Join(ids, ", "))
+	}
+	return nil
 }
 
 // ensureChatMemberFirstJoined は、参加の行に最初に参加した日時の列（t_chat_member.first_joined_at）を足す。

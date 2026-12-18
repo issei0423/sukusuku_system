@@ -88,8 +88,13 @@ export interface Guardian {
   guardian_id: string;
   account_id: number;
   guardian_name: string;
-  /** 緊急連絡先。要件定義書側で保持先が未確定（基本設計書「要決定事項」(7) No.1） */
-  phone_number: string | null;
+  /**
+   * 電話番号（優先）。園から電話をかけるときに最初にかける緊急連絡先。空を許す（移しで空の行が残る間は NOT NULL にしない。
+   * 必須は新規登録と連絡先の変更の検査で守る。基本設計書「保護者（m_guardian）」(5-3)）
+   */
+  phone_number1: string | null;
+  /** 電話番号（予備）。勤務先など。1がつながらないときにかける */
+  phone_number2: string | null;
   created_at: string;
   updated_at: string;
 }

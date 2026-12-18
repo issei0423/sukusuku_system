@@ -18,7 +18,7 @@ import type {
   LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView,
   MisdeliveryRow, RetractedRow, NapChildState, NapAbnormalRow, NapSearchRow,
   DevListRow, DevScheduleRow, CsvRow, FiscalClassRow, StaffAccountRow,
-  GuardianAccountRow, InvitationCodeRow, OperationLogRow, StaffSummary, GuardianHomeRow,
+  GuardianAccountRow, ChildGuardianRow, InvitationCodeRow, OperationLogRow, StaffSummary, GuardianHomeRow,
   DevDraftView, DevEntry, DevSaved, GuardianDiary,
   ContactPage, ContactMonth, ContactClassView, ContactHome, ContactHomeInput, NapSleep, NapExclusion, GrowthRecord,
 } from './shapes';
@@ -441,6 +441,7 @@ const apiAuth = {
   medicalHistoriesOf: (_u: SessionUser, childId: string) =>
     get<{ medical_history_id: number; child_id: string; content: string }[]>(
       `/api/children/${childId}/medical-histories`),
+  childGuardians: (_u: SessionUser, childId: string) => get<ChildGuardianRow[]>(`/api/children/${childId}/guardians`),
   classOf: (_u: SessionUser, childId: string) => get<number | null>(`/api/children/${childId}/class`),
   allAllergies: (_u: SessionUser) =>
     get<AllergyListRow[]>('/api/children/allergies'),

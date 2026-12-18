@@ -849,7 +849,7 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireAdmin(w, r); !ok {
 		return
 	}
-	rows, err := a.db.Query(`SELECT g.guardian_id, g.account_id, g.guardian_name, g.phone_number,
+	rows, err := a.db.Query(`SELECT g.guardian_id, g.account_id, g.guardian_name, g.phone_number1, g.phone_number2,
 		g.created_at, g.updated_at, ` + accountColumnsPrefixed + `
 		FROM m_guardian g JOIN m_account a ON a.account_id = g.account_id
 		ORDER BY g.guardian_id`)
@@ -874,7 +874,8 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 			GuardianID   string  `json:"guardian_id"`
 			AccountID    int64   `json:"account_id"`
 			GuardianName string  `json:"guardian_name"`
-			PhoneNumber  *string `json:"phone_number"`
+			PhoneNumber1 *string `json:"phone_number1"`
+			PhoneNumber2 *string `json:"phone_number2"`
 			CreatedAt    string  `json:"created_at"`
 			UpdatedAt    string  `json:"updated_at"`
 		} `json:"guardian"`
@@ -887,19 +888,21 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var (
 			x       row
-			phone   sql.NullString
+			phone1  sql.NullString
+			phone2  sql.NullString
 			expires sql.NullString
 			locked  sql.NullString
 			terms   sql.NullString
 		)
-		if rows.Scan(&x.Guardian.GuardianID, &x.Guardian.AccountID, &x.Guardian.GuardianName, &phone,
+		if rows.Scan(&x.Guardian.GuardianID, &x.Guardian.AccountID, &x.Guardian.GuardianName, &phone1, &phone2,
 			&x.Guardian.CreatedAt, &x.Guardian.UpdatedAt,
 			&x.Account.AccountID, &x.Account.Email, &x.Account.Role, &x.Account.Status,
 			&x.Account.IsTempPassword, &expires, &x.Account.FailedLoginCount, &locked, &terms,
 			&x.Account.CreatedAt, &x.Account.UpdatedAt) != nil {
 			continue
 		}
-		x.Guardian.PhoneNumber = nullStr(phone)
+		x.Guardian.PhoneNumber1 = nullStr(phone1)
+		x.Guardian.PhoneNumber2 = nullStr(phone2)
 		x.Account.TempPasswordExpiresAt = nullStr(expires)
 		x.Account.LockedUntil = nullStr(locked)
 		x.Account.TermsVersion = nullStr(terms)

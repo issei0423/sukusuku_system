@@ -6,7 +6,7 @@
  * 形の定義は本ファイルの1か所に置く。
  */
 import type {
-  Account, Child, ChatRoom, Diary, DevelopmentItem, GuardianChild, NapRecord, NapSession,
+  Account, Child, ChatRoom, LinkStatus, Diary, DevelopmentItem, GuardianChild, NapRecord, NapSession,
   DiaryRecordType, DiaryStatus, InvitationStatus, Role, FunctionType, OperationType,
   DevelopmentCheck, DevelopmentResultRecord, MealAmount, ContactEventType, Setting,
 } from './types';
@@ -360,7 +360,8 @@ export interface GuardianAccountRow {
     guardian_id: string;
     account_id: number;
     guardian_name: string;
-    phone_number: string | null;
+    phone_number1: string | null;
+    phone_number2: string | null;
   };
   account: Account;
   /**
@@ -973,4 +974,20 @@ export interface AllergyListRow {
   child: { child_id: string; child_name: string };
   className: string;
   allergies: Allergy[];
+}
+
+/**
+ * 園児の保護者の一覧の1行（GET /api/children/{childID}/guardians。園児情報の画面の保護者の区画）。
+ * 終了・猶予中の紐づけも含む（link_status で見分ける）。並びは contact_order、guardian_id。
+ * 電話番号は、移しで空の行が残る間は null のことがある
+ * （詳細設計書「保護者と連絡順（職員）」(4-16) (2)。server/api_child.go の handleChildGuardians）
+ */
+export interface ChildGuardianRow {
+  guardian_id: string;
+  guardian_name: string;
+  relationship: string;
+  contact_order: number;
+  phone_number1: string | null;
+  phone_number2: string | null;
+  link_status: LinkStatus;
 }

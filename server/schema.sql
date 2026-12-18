@@ -50,7 +50,8 @@ CREATE TABLE m_guardian (
   guardian_id   TEXT    PRIMARY KEY,
   account_id    INTEGER NOT NULL UNIQUE REFERENCES m_account(account_id),
   guardian_name TEXT    NOT NULL,
-  phone_number  TEXT,   -- 緊急連絡先。保持先が未確定（基本設計書「要決定事項」(7) No.1）
+  phone_number1 TEXT,   -- 電話番号（優先）。緊急連絡先。NOT NULL にしない（空の行が残る間は、必須を経路の検査で守る。基本設計書「保護者（m_guardian）」(5-3)）
+  phone_number2 TEXT,   -- 電話番号（予備）。勤務先など。1がつながらないときにかける
   created_at    TEXT    NOT NULL,
   updated_at    TEXT    NOT NULL
 );

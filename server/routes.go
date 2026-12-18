@@ -110,6 +110,7 @@ func (a *app) routeChild(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/children/{childID}", a.handleRemoveChild)
 	mux.HandleFunc("GET /api/children/{childID}/allergies", a.handleAllergiesOf)
 	mux.HandleFunc("GET /api/children/{childID}/medical-histories", a.handleMedicalHistoriesOf)
+	mux.HandleFunc("GET /api/children/{childID}/guardians", a.handleChildGuardians)
 	mux.HandleFunc("GET /api/children/{childID}/class", a.handleClassOfChild)
 	mux.HandleFunc("GET /api/children/{childID}/exists", a.handleChildIDExists)
 	mux.HandleFunc("POST /api/children/csv/parse", a.handleParseChildCsv)
