@@ -11,9 +11,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAsync, useFollowLatest, AUTO_REFRESH_MS } from '../../hooks';
 import { onLive, onRoom } from '../../live';
 import { useSession } from '../../session';
-import { api, accountName } from '../../api/client';
+import { api, accountName, className } from '../../api/client';
 import { Loading, ErrorBox, Empty, Alert, Tag } from '../../components/ui';
 import { ConfirmDialog, notify } from '../../components/feedback';
+import type { ToastAction } from '../../components/feedback';
+import RecipientBadge from '../../components/RecipientBadge';
+import { TEXT } from '../../messages';
+import type { SessionUser } from '../../api/types';
 import Reactions from '../../components/Reactions';
 import { useSecondaryAction, keepInViewport, closeOnUserScroll, MENU_OPENED_TEXT } from '../../secondaryAction';
 import type { MenuAt, SecondaryActionHandlers } from '../../secondaryAction';
@@ -207,10 +211,20 @@ export default function StaffChatScreen() {
     const body = text;
     setError(null);
     try {
-      await api.send(user!, target, body, acknowledged);
+      const saved = await api.send(user!, target, body, acknowledged);
       setNameCheck(null);
       setDrafts((d) => (d[target] === body ? { ...d, [target]: '' } : d));
       messages.refresh();
+      /*
+       * 保護者が参加するチャンネルへ送ったら、結果を画面の下端に出し、「取り消す」を添える（図/画面詳細図「全画面に共通する規定」(0-2)
+       * 完了の表示、基本設計書「メッセージ一覧」(4-12) の「送ったあと」「保護者が未登録」）。保護者がまだ登録していない個人チャットは
+       * 「保護者が登録すると読めます」。職員だけのチャンネルには出さない
+       */
+      const recipient = rooms.data?.find((r) => r.room.chat_room_id === target)?.recipient;
+      if (recipient) {
+        const unregistered = recipient.kind === 'child' && recipient.relationships.length === 0;
+        notify(unregistered ? TEXT.sentUnregistered : TEXT.sentToGuardian, retractAction(user!, saved.chat_message_id));
+      }
       focusAfter(pressed, () => input.current);
     } catch (e) {
       const err = e as Error & { kind?: string; names?: string[]; matches?: NameMatch[] };
@@ -427,17 +441,27 @@ export default function StaffChatScreen() {
               誰に届くかを入力欄のすぐ上に出す。メンバー一覧を見なくても、
               保護者が読むチャンネルだと送る前に気づけるようにする
             */}
-            {current?.canPost && current.guardianCount > 0 && (
+            {/*
+              保護者が参加するチャンネルは、宛先の表示（RecipientBadge）を出す。個人チャットは園児名とクラス・届く保護者の続柄
+              （いなければ「まだ保護者が登録していません（登録すると読めます）」）、クラスグループ・園チャットは「さくら組の n 家庭に届きます」
+              （図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目19・25。値は GET /api/chat/rooms の recipient）。
+              recipient を持たないチャンネル（目的別グループなど）で保護者が読めるときだけ、人数の知らせを出す
+            */}
+            {current?.canPost && current.recipient && (
+              <RecipientBadge recipient={current.recipient}
+                className={current.room.class_id ? className(current.room.class_id) : null} />
+            )}
+            {current?.canPost && !current.recipient && current.guardianCount > 0 && (
               <Alert reach>この投稿は、保護者 {current.guardianCount} 名にも届きます。</Alert>
             )}
             {/* 【仮置き】停止中の保護者は再開後に過去の投稿を読める。web/仮置き値.md */}
-            {current?.canPost && current.guardianRegisteredCount === 0 && current.room.room_type === '4' && (
+            {current?.canPost && !current.recipient && current.guardianRegisteredCount === 0 && current.room.room_type === '4' && (
               <Alert soft>まだ保護者が登録していません（登録すると読めます）</Alert>
             )}
             {current?.canPost && current.guardianCount === 0 && current.guardianRegisteredCount > 0 && current.room.room_type === '4' && (
               <Alert soft>現在、この家庭で読める保護者はいません。停止中の保護者が再開すると、この投稿を読めます。</Alert>
             )}
-            {current?.canPost && current.guardianCount === 0 && current.room.room_type !== '4' && (
+            {current?.canPost && !current.recipient && current.guardianCount === 0 && current.room.room_type !== '4' && (
               <div className="muted">このチャンネルは職員だけが読みます。</div>
             )}
             {current?.canPost ? (
@@ -499,6 +523,25 @@ export default function StaffChatScreen() {
       )}
     </div>
   );
+}
+
+/**
+ * 送ったあとの結果の表示に添える「取り消す」（送った本人の取消）。押すと、確認のダイアログにいま読んでいる家庭の数を出す
+ * （詳細設計書「押したときの処理の型」(2-0 (2))・「チャット」(4-14 (7))）。取り消したあとの文は設計に無いので【仮置き】（web/仮置き値.md）
+ */
+function retractAction(user: SessionUser, messageId: number): ToastAction {
+  return {
+    label: '取り消す',
+    confirmTitle: 'このメッセージを取り消しますか',
+    describe: async () => {
+      const r = await api.chatReaders(user, messageId);
+      return TEXT.cancelReaders(r.family_count, r.guardian_count);
+    },
+    run: async () => {
+      await api.retract(user, messageId);
+      return '取り消しました。保護者の画面からも消えました。';
+    },
+  };
 }
 
 /*

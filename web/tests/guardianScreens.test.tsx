@@ -148,7 +148,7 @@ describe('新規登録画面：続柄の初期値は未選択（画面詳細図 
 describe('保護者のログアウト：保存していない入力（#170 の 5）', () => {
   async function openPersonalChat() {
     open('/guardian/chat', guardian);
-    fireEvent.click(await screen.findByRole('button', { name: /担任の先生とのやりとり/ }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole('button', { name: /西田 太郎の園とのやりとり/ }, { timeout: 3000 }));
     return await screen.findByRole('textbox', { name: 'メッセージを入力' });
   }
   const logoutFromMenu = () => {
@@ -184,7 +184,7 @@ describe('保護者のログアウト：保存していない入力（#170 の 5
     const input = await openPersonalChat();
     fireEvent.change(input, { target: { value: '一覧へ戻っても残る書きかけ' } });
     fireEvent.click(screen.getByRole('button', { name: 'もどる' }));
-    await screen.findByRole('button', { name: /担任の先生とのやりとり/ });
+    await screen.findByRole('button', { name: /西田 太郎の園とのやりとり/ });
     expect(screen.queryByRole('textbox', { name: 'メッセージを入力' })).toBeNull();
     logoutFromMenu();
     await screen.findByRole('dialog', { name: '保存していない入力があります' });
@@ -210,11 +210,16 @@ describe('園からの配布物はチャット・お知らせから開く（職�
     expect(menuLinks.some((t) => t.includes('園からの配布物'))).toBe(false);
   });
 
-  it('保護者ホームには入口の行を置かず、連絡帳・成長・チャットへは下のタブから行く（配布物はチャットのタブの先）', async () => {
+  it('保護者ホームは、連絡帳・成長の入口の行を置かず（下のタブから行く）、個人チャットの入口と「チャット・お知らせ」の区画を置く', async () => {
     open('/guardian', guardian);
     await screen.findByRole('region', { name: '西田 太郎さんのきょう' }, { timeout: 3000 });
-    expect(document.querySelector('.contact-today-links, .guardian-panel-link')).toBeNull();
-    expect(screen.queryByRole('link', { name: '園からの配布物' })).toBeNull();
+    // 設計（詳細設計書「保護者ホーム（「きょう」）」(2-5)、図/画面詳細図「保護者ホーム」(2-7) 項目10・13・17）どおり、
+    // 個人チャットの入口と「チャット・お知らせ」の区画は置く。連絡帳を開く・成長の記録の行は、下のタブへ移したまま（web/仮置き値.md）
+    expect(screen.queryByRole('link', { name: '連絡帳を開く' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '成長の記録' })).toBeNull();
+    expect(screen.getByRole('link', { name: /西田 太郎の園とのやりとり/ }).getAttribute('href')).toBe('/guardian/chat?room=6');
+    expect(screen.getByRole('heading', { name: 'チャット・お知らせ' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '園からの配布物を見る' }).getAttribute('href')).toBe('/guardian/handouts');
     const tabs = screen.getByRole('navigation', { name: '主な画面' });
     await waitFor(() => expect(within(tabs).getByRole('link', { name: /連絡帳/ }).getAttribute('href')).toBe('/guardian/contact/C001'));
     expect(within(tabs).getByRole('link', { name: /チャット/ }).getAttribute('href')).toBe('/guardian/chat');

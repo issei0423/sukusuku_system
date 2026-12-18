@@ -11,15 +11,18 @@
  * 日誌は園内の記録で、保護者へ共有しない。以前の「共有された記録」（日誌へのリンク）の区画は外した
  * （詳細設計書「日誌の画面（作り直し）」(2-13 (1))）。保護者へは連絡帳の「きょう」で届ける。
  *
- * 「きょう」だけを置く。連絡帳・成長・チャットへの入口の行は置かず、画面の下のタブから行く（layouts/GuardianLayout.tsx）。
- * 園からの配布物は、チャットツールの一部なので（要件定義書「チャットツール」(4-4)）、チャット・お知らせの画面から開く。
- * 職員がチャット画面から配布物を開くのと同じ形にそろえた。
+ * 連絡帳・成長の記録への入口の行は置かず、画面の下のタブから行く（layouts/GuardianLayout.tsx）。
+ * 個人チャットの入口（〇〇の園とのやりとり）は園児の区画の中に、「チャット・お知らせ」（未読の合計）と「園からの配布物を見る」は
+ * 区画の下に置く（詳細設計書「保護者ホーム（「きょう」）」(2-5 (2))、図/画面詳細図「保護者ホーム」(2-7) 項目10・13・17）。
+ * 2026-11-26 に、入口の行ごと外していた（仮置きの判断）のを、設計どおりに戻した（Issue #454）。
+ * 園からの配布物は、チャットツールの一部なので（要件定義書「チャットツール」(4-4)）、職員がチャット画面から配布物を開くのと同じく、
+ * チャット・お知らせの区画から開く。
  *
  * 【仮置き】見た目は紙の連絡帳に寄せ、箱で囲まず罫線で区切る。上の小さい見出し（「保護者ページ」「お子さま」など）と
  * 「こんにちは」の前置きは置かない（web/仮置き値.md「保護者の画面の見た目」）。
  */
 import { useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAsync, AUTO_REFRESH_MS } from '../../hooks';
 import { onLive } from '../../live';
 import { useSession } from '../../session';
@@ -28,6 +31,7 @@ import { Loading, ErrorBox, Empty, Alert } from '../../components/ui';
 import { ACCOUNT_CHANGED_TEXT } from '../../messages';
 import { formatAge, today } from '../../api/util';
 import TodayCard from '../contact/TodayCard';
+import { ForwardIcon } from '../../components/icons';
 import { useGuardianChild } from '../../guardianChild';
 import type { GuardianHomeRow } from '../../api/shapes';
 
@@ -106,10 +110,29 @@ export default function GuardianHome() {
     <div className="guardian-home">
       {/* 別のタブで別のアカウントにログインし直されたため、このタブも切り替えたとき（App.tsx） */}
       {accountChanged && <Alert soft>{ACCOUNT_CHANGED_TEXT}</Alert>}
-      {/* 園児ごとの「きょう」（詳細設計書 (2-5)）。行き先（連絡帳・成長・チャット・配布物）は、画面の下のタブから */}
+      {/* 園児ごとの「きょう」（詳細設計書 (2-5)）。連絡帳・成長の記録へは画面の下のタブから。個人チャットの入口は区画の中（TodayCard） */}
       {data.length === 1
         ? card(data[0], 'only')
         : <div className="guardian-home-children">{data.map((h, i) => card(h, i === 0 ? 'first' : 'next'))}</div>}
+
+      {/*
+        チャット・お知らせの区画（図/画面詳細図「保護者ホーム」(2-7) 項目13・17）。参照できる全チャンネルの未読の合計を1つ出し、
+        チャンネル一覧へ移る。園からの配布物は、チャットツールの一部なのでこの区画に置く（詳細設計書 (2-5 (2))）。
+        何の数かは字で書く（「未読 n」）。未読の合計は、どの園児の行にも同じ値が入っている（server/api_dashboard.go の保護者ホーム）
+      */}
+      <section className="guardian-chat-entry" aria-labelledby="guardian-chat-entry-heading">
+        <div className="guardian-chat-entry-head">
+          <h2 id="guardian-chat-entry-heading">チャット・お知らせ</h2>
+          {data[0].unread > 0 && <span className="guardian-link-note">未読 {data[0].unread}</span>}
+        </div>
+        <Link className="guardian-panel-link" to="/guardian/chat" aria-label="チャット・お知らせを開く">
+          <span>開く</span><ForwardIcon />
+        </Link>
+        {/* 園だより・献立表など、あとから見返すもの */}
+        <Link className="guardian-panel-link" to="/guardian/handouts">
+          <span>園からの配布物を見る</span><ForwardIcon />
+        </Link>
+      </section>
 
       {/* 緊急の連絡は電話で行う。通知の到達性には限界がある（利用規約 第4条） */}
       <p className="guardian-contact-note">

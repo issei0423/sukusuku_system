@@ -191,7 +191,7 @@ describe('チャットツール（3画面）', () => {
   it('チャット画面（保護者）', async () => {
     open('/guardian/chat', guardian);
     await settled();
-    expect(screen.getByText('担任の先生とのやりとり')).toBeTruthy();
+    expect(screen.getByText('西田 太郎の園とのやりとり')).toBeTruthy();
   });
 
   it('グループ編成画面', async () => {
@@ -323,21 +323,23 @@ async function threadReady(selector: string) {
 }
 
 describe('チャット画面の表示', () => {
-  it('職員：保護者も読むチャンネルでは、入力欄の近くに届く人数を出す', async () => {
+  it('職員：保護者も読むチャンネルでは、入力欄の近くに宛先の表示（届く家庭の数）を出す', async () => {
     open('/staff/chat', teacher);
     await settled();
     await waitFor(() => { expect(screen.getAllByText('保護者も参加').length).toBeGreaterThan(0); }, { timeout: 3000 });
     fireEvent.click(Array.from(document.querySelectorAll('button.channel'))
       .find((b) => b.textContent?.includes('さくら組'))!);
     await waitFor(() => {
-      expect(document.body.textContent).toMatch(/この投稿は、保護者 \d+ 名にも届きます。/);
+      // 「この投稿は、保護者 n 名にも届きます」は、宛先の表示（RecipientBadge）に置き換えた
+      // （図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目19・25。Issue #454）
+      expect(document.body.textContent).toMatch(/さくら組の\d+家庭に届きます/);
     }, { timeout: 3000 });
   });
 
   it('保護者：リアクション・編集・取消は、メッセージを長押しするまで出さない', async () => {
     open('/guardian/chat', guardian);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('西田 太郎の園とのやりとり').closest('button')!);
     await threadReady('.msg.mine .bubble.pressable');
     expect(screen.queryByRole('group', { name: 'メッセージの操作' })).toBeNull();
     expect(screen.queryByText('編集')).toBeNull();
@@ -390,7 +392,7 @@ describe('チャット画面の表示', () => {
   it('保護者：相手のメッセージの長押しでは、リアクションだけを出す', async () => {
     open('/guardian/chat', guardian);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('西田 太郎の園とのやりとり').closest('button')!);
     await threadReady('.msg:not(.mine) .bubble.pressable');
     // 右クリック（長押しができない操作）からも同じ一覧を開ける
     fireEvent.contextMenu(document.querySelector('.msg:not(.mine) .bubble.pressable')!);
@@ -403,7 +405,7 @@ describe('チャット画面の表示', () => {
   it('保護者：「操作」ボタンは置かず、キーボードでは吹き出しを選んで Enter で一覧を開ける', async () => {
     open('/guardian/chat', guardian);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('西田 太郎の園とのやりとり').closest('button')!);
     await threadReady('.msg.mine .bubble.pressable');
     expect(screen.queryByRole('button', { name: /メッセージの操作/ })).toBeNull();
     const bubble = document.querySelector<HTMLElement>('.msg.mine .bubble.pressable')!;
@@ -420,7 +422,7 @@ describe('チャット画面の表示', () => {
   it('保護者：PC の右クリックでは、右クリックした位置に一覧を出す', async () => {
     open('/guardian/chat', guardian);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('西田 太郎の園とのやりとり').closest('button')!);
     await threadReady('.msg.mine .bubble.pressable');
     fireEvent.contextMenu(document.querySelector('.msg.mine .bubble.pressable')!, { button: 2, clientX: 120, clientY: 90 });
     const wrap = (await screen.findByRole('group', { name: 'メッセージの操作' })).parentElement!;

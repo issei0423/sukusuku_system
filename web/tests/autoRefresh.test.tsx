@@ -278,7 +278,7 @@ describe('保育士と保護者の画面を並べたとき', () => {
   it('チャット（保護者）：園からの返信が、入力中の文字を消さずに表れる', async () => {
     open('/guardian/chat', guardian);
     await settled();
-    fireEvent.click(await screen.findByText('担任の先生とのやりとり'));
+    fireEvent.click(await screen.findByText('西田 太郎の園とのやりとり'));
     const input = await screen.findByRole('textbox', { name: 'メッセージを入力' }) as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'ありがとうございま' } });
 

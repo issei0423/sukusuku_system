@@ -61,7 +61,7 @@ import type {
 import { MSG, TEXT, MEAL_AMOUNT_TEXT, MEAL_KIND_TEXT, otherNamesMessage, otherNamesFamiliesNote, aiTextTooLong } from '../messages';
 import type {
   ContactEventInput, RecordEventsResult, ContactEventCorrection, NapSleepCorrection, CancelResult, Readers,
-  ContactRecipient, Phrase, NameMatch, FacilityCorrection,
+  ContactRecipient, ChatRecipient, Phrase, NameMatch, FacilityCorrection,
   AiPurpose, AiField, AiTarget, AiDraftInput, AiDiaryDraftInput, AiDraftResult, SettingsView,
 } from './shapes';
 import type { InvitationPreview, AddChildResult, AllergyListRow } from './shapes';
@@ -1736,7 +1736,13 @@ export const chatApi = {
 
       // 保護者には、閲覧のみの場から「園にたずねる」で開ける個人チャットを添える（server/api_chat.go の handleChatRooms と同じ。空のときは付けない）
       const askRooms = user.role === '3' && !left ? askRoomsOf(user, room) : [];
-      return { room, unread, canPost, guardianCount, guardianRegisteredCount, left, ...(askRooms.length > 0 ? { ask_rooms: askRooms } : {}) };
+      // 職員には、保護者が参加するチャンネルの宛先を添える。外れたチャンネルへは送れないので添えない（server/api_chat.go の handleChatRooms と同じ）
+      const recipient = isStaff && !left ? chatRecipientOf(room) : undefined;
+      return {
+        room, unread, canPost, guardianCount, guardianRegisteredCount, left,
+        ...(askRooms.length > 0 ? { ask_rooms: askRooms } : {}),
+        ...(recipient ? { recipient } : {}),
+      };
     });
 
     const order: Record<string, number> = { '1': 0, '5': 1, '2': 2, '3': 3, '4': 4 };
@@ -2329,6 +2335,23 @@ function reactionSummary(messageId: number, accountId: number, staffRoomId?: num
         : {}),
     }))
     .filter((x) => x.count > 0);
+}
+
+/**
+ * チャンネルの宛先の表示の材料（server/api_chat_recipient.go の chatRecipientOf）。個人チャットは園児名・続柄、
+ * クラスグループ・園チャットは家庭の数（決めたこと D-27：その範囲の在籍園児のうち、有効な紐づけの保護者が1人以上いる園児の数）と、
+ * まだ登録していない家庭の数。保護者が参加しないチャンネル（職員・目的別グループ）は返さない
+ */
+function chatRecipientOf(room: ChatRoom): ChatRecipient | undefined {
+  if (room.room_type === '4') return room.child_id ? { kind: 'child', ...recipientOf(room.child_id) } : undefined;
+  if (room.room_type !== '1' && room.room_type !== '2') return undefined;
+  const children = db.children.filter((c) => !c.is_deleted && c.enrollment_status === '1'
+    && (room.room_type === '1' || db.classChildren.some((cc) => cc.class_id === room.class_id && cc.child_id === c.child_id)));
+  const families = children.filter((c) => db.guardianChildren.some((g) => g.child_id === c.child_id && g.link_status === '1')).length;
+  const unregistered_count = children.length - families;
+  return room.room_type === '2'
+    ? { kind: 'class', class_name: className(room.class_id!), family_count: families, unregistered_count }
+    : { kind: 'all', family_count: families, unregistered_count };
 }
 
 /**

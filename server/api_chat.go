@@ -48,6 +48,12 @@ type ChatRoomView struct {
 	 * モック（web/src/api/mock.ts の chatApi.rooms）も同じ形で返す
 	 */
 	AskRooms []AskRoom `json:"ask_rooms,omitempty"`
+	/*
+	 * 宛先の表示の材料。職員の応答の、保護者が参加するチャンネル（個人チャット・クラスグループ・園チャット）にだけ返す
+	 * （詳細設計書「チャット」(4-14 (1))、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目25）。
+	 * 形は api_chat_recipient.go。モック（web/src/api/mock.ts の chatApi.rooms）も同じ形で返す
+	 */
+	Recipient any `json:"recipient,omitempty"`
 }
 
 // AskRoom は、「この連絡について園にたずねる」で開ける個人チャット（園児単位）
@@ -150,6 +156,10 @@ func (a *app) handleChatRooms(w http.ResponseWriter, r *http.Request) {
 		a.db.QueryRow(`SELECT COUNT(*) FROM t_chat_member m JOIN m_account ac ON ac.account_id = m.account_id
 			WHERE m.chat_room_id = ? AND m.left_at IS NULL AND ac.role = '3'`,
 			views[i].Room.ChatRoomID).Scan(&views[i].GuardianRegisteredCount)
+		// 職員には、保護者が参加するチャンネルの宛先を添える（recipient）。外れたチャンネルへは送れないので添えない
+		if u.isStaff() && !views[i].Left {
+			views[i].Recipient = a.chatRecipientOf(views[i].Room, childIDs[i])
+		}
 		// 保護者には、閲覧のみの場から「園にたずねる」で開ける個人チャットを添える（ask_rooms）
 		if u.isGuardian() && !views[i].Left {
 			views[i].AskRooms = a.askRoomsOf(u, views[i].Room.RoomType, views[i].Room.ClassID)

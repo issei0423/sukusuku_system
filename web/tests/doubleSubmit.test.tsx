@@ -83,7 +83,7 @@ describe('二重送信の防止（Issue #303）', () => {
   it('保護者のチャット：送っている間は「送信」を押せず、続けて押しても1回だけ送る', async () => {
     const { spy, release } = hold('send');
     open('/guardian/chat', guardian);
-    fireEvent.click(await screen.findByText('担任の先生とのやりとり', undefined, { timeout: 3000 }));
+    fireEvent.click(await screen.findByText('西田 太郎の園とのやりとり', undefined, { timeout: 3000 }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'メッセージを入力' }, { timeout: 3000 }), { target: { value: '二重送信 保護者' } });
     const button = screen.getByRole('button', { name: '送信' }) as HTMLButtonElement;
     pressTwice(button);

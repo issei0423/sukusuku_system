@@ -162,7 +162,19 @@ export interface ChatRoomView {
    * （詳細設計書「チャット」(4-14 (1))、決めたこと D-36。server/api_chat_quote.go の askRoomsOf）
    */
   ask_rooms?: AskRoom[];
+  /**
+   * 宛先の表示の材料。職員の応答の、保護者が参加するチャンネル（個人チャット・クラスグループ・園チャット）にだけ返る
+   * （詳細設計書「チャット」(4-14 (1))。server/api_chat_recipient.go の chatRecipientOf）。
+   * 家庭の数は、そのチャンネルの範囲の在籍園児のうち、有効な紐づけの保護者が1人以上いる園児の数（決めたこと D-27）
+   */
+  recipient?: ChatRecipient;
 }
+
+/** チャンネルの宛先（職員の応答だけ）。個人チャットは連絡帳の宛先と同じ作りに kind を足したもの */
+export type ChatRecipient =
+  | ({ kind: 'child' } & ContactRecipient)
+  | { kind: 'class'; class_name: string; family_count: number; unregistered_count: number }
+  | { kind: 'all'; family_count: number; unregistered_count: number };
 
 /**
  * メッセージを送るときに付ける引用（園にたずねる）。保護者が個人チャットへ送るときだけ。

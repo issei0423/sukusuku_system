@@ -3,7 +3,7 @@
  * 保護者ホームの「きょう」の区画（TodayCard）：家庭からが空のときの文（GitHub Issue #422）
  * 典拠：図/画面詳細図「保護者ホーム」(2-7) 項目3
  *
- * 入口の行（連絡帳を開く・成長の記録・園とのやりとり）は置かない（web/仮置き値.md「保護者ホームの並び」）。
+ * 入口の行は、連絡帳を開く・成長の記録は置かない（下のタブから行く）。〇〇の園とのやりとりだけ、個人チャットがあれば置く（web/仮置き値.md「保護者ホームの並び」）。
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
@@ -58,5 +58,26 @@ describe('保護者ホームの区画：きょうだいを縦に並べるとき�
     const region = renderCard({}, 'next');
     expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
     expect(within(region).getByRole('heading', { level: 2, name: /試験 太郎/ })).toBeTruthy();
+  });
+});
+
+describe('保護者ホームの区画：〇〇の園とのやりとり（項目10）', () => {
+  it('個人チャットがあれば、その園児の個人チャットを開く行を置き、未読があれば「未読 n」を添える', () => {
+    const region = renderCard({ personal_room_id: 42, unread_chat: 3 });
+    const link = within(region).getByRole('link', { name: /試験 太郎の園とのやりとり/ });
+    expect(link.getAttribute('href')).toBe('/guardian/chat?room=42');
+    expect(link.textContent).toContain('未読 3');
+  });
+  it('未読が無ければ数は添えない。個人チャットが無い園児には行を置かない', () => {
+    const region = renderCard({ personal_room_id: 42, unread_chat: 0 });
+    expect(within(region).getByRole('link', { name: '試験 太郎の園とのやりとり' }).textContent).not.toContain('未読');
+    cleanup();
+    const none = renderCard({ personal_room_id: null });
+    expect(within(none).queryByRole('link', { name: /園とのやりとり/ })).toBeNull();
+  });
+  it('連絡帳を開く・成長の記録の行は置かない', () => {
+    const region = renderCard({ personal_room_id: 42 });
+    expect(within(region).queryByRole('link', { name: '連絡帳を開く' })).toBeNull();
+    expect(within(region).queryByRole('link', { name: '成長の記録' })).toBeNull();
   });
 });

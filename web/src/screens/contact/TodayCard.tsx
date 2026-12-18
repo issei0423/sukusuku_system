@@ -6,9 +6,10 @@
  * 日付の見出し（h1）は画面に1つだけにするため、先頭の区画だけが h1 にし、ほかは同じ見た目の段落にする。
  * 「家庭からを書く」を下に止めるのは園児1人のときだけ（並べた区画ごとに止めると、どの子のボタンか取り違える）。2人以上は各区画の末尾に置く。
  *
- * 上から：日付と園児名（顔写真は出さない）→ きょうのようす（時刻の順の並び）→ 園から → 家庭から →
- * 下に固定した「家庭からを書く」。「きょう」だけにして、入口の行（連絡帳・成長の記録・チャット・配布物）は置かない
- * （行き先は画面の下のタブ。layouts/GuardianLayout.tsx）。午睡の確認の回数や間隔・既読の状態・判定の言葉は出さない。
+ * 上から：日付と園児名（顔写真は出さない）→ きょうのようす（時刻の順の並び）→ 園から → 家庭から → 〇〇の園とのやりとり →
+ * 下に固定した「家庭からを書く」。入口の行は、その園児の個人チャット（〇〇の園とのやりとり）だけを置く。連絡帳・成長の記録の行は置かず、
+ * 画面の下のタブから行く（layouts/GuardianLayout.tsx。web/仮置き値.md「保護者ホームの並び」）。
+ * 午睡の確認の回数や間隔・既読の状態・判定の言葉は出さない。
  *
  * 【仮置き】見た目は紙の連絡帳に寄せた（web/仮置き値.md「保護者の画面の見た目」）。きょうのようすは、
  * 午睡の行（その日のいちばん新しい組）と新しい3件を、時刻の順に並べる。設計は「午睡を先頭に」としていたが、
@@ -22,7 +23,7 @@ import { monthDay } from '../growth/growthText';
 import { TEXT } from '../../messages';
 import { dayLabel, latestSleepRow } from './contactText';
 import ContactPhotoImage from './ContactPhotoImage';
-import { EditIcon } from '../../components/icons';
+import { EditIcon, ForwardIcon } from '../../components/icons';
 import { useStickyInset } from '../../stickyInset';
 
 interface Row { key: string; at: string; text: string; isNap: boolean; photoId: number | null }
@@ -111,6 +112,19 @@ export default function TodayCard({ today: t, ageText, place = 'only' }: {
             <p className="muted">{TEXT.noHomeYetOnGuardianHome}</p>
           )}
         </div>
+
+        {/*
+          入口の行（図/画面詳細図「保護者ホーム」(2-7) 項目10）。その園児の個人チャットを開いた状態でチャット画面へ行く。
+          未読の数は、字で何の数かを添える（「未読 n」）。きょうだいは区画ごとに自分の子の行を持つ（取り違えを防ぐ）
+        */}
+        {t.personal_room_id !== null && (
+          <div className="contact-today-links">
+            <Link className="guardian-panel-link" to={`/guardian/chat?room=${t.personal_room_id}`}>
+              <span>{t.child_name}の園とのやりとり{t.unread_chat > 0 && <>{' '}<span className="guardian-link-note">未読 {t.unread_chat}</span></>}</span>
+              <ForwardIcon />
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* 朝にまず押すのはこれ。親指の届く下に止め、画面に塗りのボタンはこの1つだけにする（見直し 2026-10-31 の r2b-06） */}
