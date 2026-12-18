@@ -687,8 +687,10 @@ export async function answerPhysicalChecks(page: Page, opts: { acceptRange?: boo
       seen.range = true;
       if (opts.acceptRange === false) return seen;
       // 押せない「このまま登録する」は押しにいかない（4回目の回で、上書きの確かめを「やめる」で閉じたあとに押せないまま残った）
-      if (!(await again.isEnabled())) return seen;
-      await again.click();
+      // 見えた直後に消えることがある（上書きを承諾した直後は、保存している間だけ範囲外の確かめが残り、保存が終わると消える。
+      //   12-11 の回の 05-025 は、isEnabled が「消えたボタンが現れるまで」待ち続けて時間切れになった）。待たずに見て、消えていれば押さない
+      if (!(await again.isEnabled({ timeout: 1_000 }).catch(() => false))) return seen;
+      await again.click({ timeout: 3_000 }).catch(() => undefined);
       continue;
     }
     break;

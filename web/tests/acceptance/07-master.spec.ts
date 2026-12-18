@@ -304,8 +304,13 @@ test.describe('園児一覧画面・園児情報入力画面（サーバA）', (
     await cls.selectOption({ label: 'ひまわり組' });
     await m.getByRole('button', { name: '絞り込む' }).click();
     await expect.soft(dataRows(page), '⑦ひまわり組の園児だけ').toHaveCount(enrolledCount('ひまわり組'));
-    const classes = (await dataRows(page).getByRole('cell').nth(4).allInnerTexts()).map((t) => t.trim());
-    expect.soft(classes.every((c) => c === 'ひまわり組'), `⑦クラスの列：${classes.join('・')}`).toBe(true);
+    // クラスの列は、行ごとに園児のクラスを読みに行くので、行が出てからも少し遅れて入る（読み込むまでは「―」）。全部の行の列を、読み込みを待って見る
+    //   （12-11 の回は、行が出た直後に読んで「―」になった）
+    const classCells = dataRows(page).locator('td:nth-child(5)');
+    const classesOf = async () => (await classCells.allInnerTexts()).map((t) => t.trim());
+    await expect.poll(async () => (await classesOf()).filter((c) => c !== 'ひまわり組'), { message: '⑦クラスの列（読み込みを待つ）' }).toEqual([]).catch(() => undefined);
+    const classes = await classesOf();
+    expect.soft(classes.length > 0 && classes.every((c) => c === 'ひまわり組'), `⑦クラスの列：${classes.join('・')}`).toBe(true);
     await evidence(page, '07-001');
   });
 
@@ -1267,6 +1272,9 @@ test.describe('職員アカウント管理画面（サーバA）', () => {
   async function openStaffAccounts(page: Page) {
     await openAs(page, 'admin', '職員アカウント');
     await expect(mainOf(page).getByRole('button', { name: /アカウントを発行/ })).toBeVisible();
+    // 「アカウントを発行」は一覧を読み込む前から押せるが、職員IDの初期値（使われている番号の次）は読み込んだ一覧から作る。
+    //   読み込む前に押すと職員IDが空になり、「発行する」が押せない（12-11 の回の 07-I014・07-028）。一覧が出てから押す
+    await expect(mainOf(page).getByRole('table').first().getByRole('rowgroup').nth(1).getByRole('row').first()).toBeVisible();
   }
 
   /* 典拠：要件定義書「アカウントの管理」(4-1-2)・「パスワードの再設定と一時パスワードの扱い」(4-1-1)・「セキュリティ要求」(8 No.3)、基本設計書「ログイン」(4-3)・「設定マスタ（m_setting）」(5-9)、図/画面詳細図 (7-6) 項目3・4・11 と補足 */
