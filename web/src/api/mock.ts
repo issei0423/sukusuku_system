@@ -22,7 +22,7 @@ import type {
   Account, Child, ClassRoom, Diary, DiaryContactChange, DiaryIncident, SessionUser, Role,
   InvitationCode, NapRecord, NapSession, NapAbnormal, PhysicalRecord, GrowthStandard,
   DevelopmentCheck, DevelopmentResultRecord, DevelopmentItem, ChatRoom, ChatMessage,
-  OperationLog, Allergy, FunctionType, OperationType, Paged, Handout,
+  OperationLog, Allergy, FunctionType, OperationType, Paged, Handout, HandoutType,
   CalendarEvent, CalendarMonth, CalendarEventInput, CurrentTerms, Guardian,
   ContactHomeRecord, ContactEventRecord, ContactClassRecord, ContactFacilityRecord, NapSleepRecord, NapExclusionRecord,
 } from './types';
@@ -1789,6 +1789,9 @@ export const chatApi = {
         ...(isStaff && m.quote_contact_date && roomType === '4'
           ? { quote_contact_readable: contactAccess(user, db.chatRooms.find((r) => r.chat_room_id === roomId)?.child_id ?? '').read } : {}),
         reactions: reactionSummary(m.chat_message_id, user.account_id, isStaff ? roomId : undefined),
+        // 掲載の知らせには配布物の種類を添える。取り消した知らせには出さない（server/api_chat.go の HandoutType と同じ）
+        ...(m.source_type === '4' && m.source_id !== null && !m.is_deleted
+          ? handoutTypeOf(m.source_id) : {}),
       })));
   },
 
@@ -2588,9 +2591,24 @@ const chatApi2 = {
         sent_at: m.sent_at,
         deleted_at: m.deleted_at,
         sender_name: accountName(m.sender_account_id),
+        // server/api_chat.go の handleRetractedWithoutRecord と同じ。削除した時刻までの既読で数える
+        target_type: '1',
+        ...retractedReaders(m),
       })));
   },
 };
+
+/** 一覧の行の、削除した時刻までに読んでいた家庭の数と保護者の人数（server/api_chat.go の handleRetractedWithoutRecord） */
+function retractedReaders(m: ChatMessage): { read_family_count: number; read_guardian_count: number } {
+  const r = chatReadersOf(m, m.deleted_at ?? undefined);
+  return { read_family_count: r.family_count, read_guardian_count: r.guardian_count };
+}
+
+/** 掲載の知らせに添える配布物の種類（server/api_chat.go の HandoutType）。配布物が無ければ添えない */
+function handoutTypeOf(handoutId: number): { handout_type?: HandoutType } {
+  const h = db.handouts.find((x) => x.handout_id === handoutId);
+  return h ? { handout_type: h.handout_type } : {};
+}
 
 /**
  * 誤送信への対応を記録する取り消しのうち、まだ対応の記録が無いもの。誤送信対応記録画面の「対応の記録がない取り消し」の

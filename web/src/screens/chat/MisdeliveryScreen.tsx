@@ -14,6 +14,7 @@ import { Loading, ErrorBox, Empty, Field, Alert, Modal, Radios } from '../../com
 import { formatMDHM } from '../../api/util';
 import { CloseIcon, SaveIcon } from '../../components/icons';
 import { MSG } from '../../messages';
+import { MISDELIVERY_TARGET_TYPE } from '../../api/codes';
 
 export default function MisdeliveryScreen() {
   const { user } = useSession();
@@ -89,14 +90,17 @@ export default function MisdeliveryScreen() {
               既読の有無ととった対応を残してください。
             </Alert>
             <table className="list" style={{ marginTop: 12 }}>
-              <thead><tr><th scope="col">送信</th><th scope="col">取消</th><th scope="col">チャンネル</th><th scope="col">送信者</th><th scope="col">操作</th></tr></thead>
+              <thead><tr><th scope="col">送信</th><th scope="col">取消</th><th scope="col">種類</th><th scope="col">チャンネル</th><th scope="col">送信者</th><th scope="col">読んでいた家庭</th><th scope="col">操作</th></tr></thead>
               <tbody>
                 {pending.data.map((p) => (
                   <tr key={p.chat_message_id}>
                     <td className="nowrap">{formatMDHM(p.sent_at)}</td>
                     <td className="nowrap">{p.deleted_at ? formatMDHM(p.deleted_at) : '―'}</td>
+                    <td className="nowrap">{MISDELIVERY_TARGET_TYPE[p.target_type] ?? 'チャット'}</td>
                     <td>{p.room_name}</td>
                     <td className="nowrap">{p.sender_name}</td>
+                    {/* 取り消した時点で読んでいた家庭の数。システムが数える（図/画面詳細図 (4-4) 項目9） */}
+                    <td className="nowrap">{p.read_family_count} 家庭（{p.read_guardian_count} 名）</td>
                     <td className="nowrap">
                       <button className="btn-sm btn-tonal" onClick={() => open(p)}>対応を記録する</button>
                     </td>

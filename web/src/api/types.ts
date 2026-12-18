@@ -406,6 +406,11 @@ export interface ChatMessage {
   is_deleted: boolean;
   deleted_at: string | null;
   deleted_account_id: number | null;
+  /**
+   * 掲載の知らせ（source_type='4'）の配布物の種類。知らせのカードに「種類と題名」を出すために返す
+   * （図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目19）。【仮置き】この項目は設計の項目に無い（web/仮置き値.md）
+   */
+  handout_type?: HandoutType;
   /*
    * 送信者の表示名。テーブルの列ではなく、返すときに添える。
    * 保護者にはアカウントの名簿を返さないため（server/api_reference.go）、

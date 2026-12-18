@@ -230,11 +230,16 @@ export interface MisdeliveryRow {
 }
 
 export interface RetractedRow {
+  /** 種類。'1' がチャット（連絡帳の取り消しを同じ一覧へ載せるときに '2'〜'4' を足す。詳細設計書「チャット」(4-14 (7))） */
+  target_type: string;
   chat_message_id: number;
   room_name: string;
   sent_at: string;
   deleted_at: string | null;
   sender_name: string;
+  /** 取り消した（削除した）時刻までに読んでいた家庭の数と保護者の人数。システムが数える（図/画面詳細図 (4-4) 項目9） */
+  read_family_count: number;
+  read_guardian_count: number;
 }
 
 /** 午睡の園児カード。直近の記録が無ければ latest は null（図/画面詳細図.md 5-1） */

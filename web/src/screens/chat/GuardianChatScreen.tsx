@@ -15,8 +15,8 @@ import { useAsync, useFollowLatest, AUTO_REFRESH_MS } from '../../hooks';
 import { onLive, onRoom } from '../../live';
 import { useSession } from '../../session';
 import { api, accountName } from '../../api/client';
-import { REACTION, SENDER_KIND } from '../../api/codes';
-import { Loading, ErrorBox, Empty } from '../../components/ui';
+import { REACTION, SENDER_KIND, HANDOUT_TYPE } from '../../api/codes';
+import { Loading, ErrorBox, Empty, Tag } from '../../components/ui';
 import { ConfirmDialog } from '../../components/feedback';
 import Reactions from '../../components/Reactions';
 import { useSecondaryAction, keepInViewport, closeOnUserScroll, MENU_OPENED_TEXT } from '../../secondaryAction';
@@ -440,7 +440,11 @@ export default function GuardianChatScreen() {
                   （詳細設計書「日誌の画面（作り直し）」(2-13 (1))。以前の知らせは取り消し済みにしてある）
                 */}
                 {m.source_type === '4' && (
-                  <Link className="shared-card" to="/guardian/handouts">園からの配布物を開く</Link>
+                  <>
+                    {/* 知らせに配布物の種類を添える（図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目19「種類と題名」） */}
+                    {m.handout_type && <Tag label={HANDOUT_TYPE[m.handout_type] ?? 'その他'} />}
+                    <Link className="shared-card" to="/guardian/handouts">園からの配布物を開く</Link>
+                  </>
                 )}
               </div>
               {/* 職員が「確認しました」を付けたら、押した職員の名前は出さずに時刻だけ（詳細設計書「チャット画面（職員・保護者）」(2-9 (6))） */}
