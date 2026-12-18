@@ -766,6 +766,10 @@ const apiAdmin = {
   restoreGuardianLink: (_u: SessionUser, guardianId: string, childId: string, relink = false) =>
     post<void>('/api/admin/guardian-links/restore', { guardian_id: guardianId, child_id: childId, relink }),
 
+  /** 紐づけごとの連絡順（1〜99）を変える。管理者のみ（server/api_admin.go の handleGuardianContactOrder） */
+  setGuardianContactOrder: (_u: SessionUser, guardianId: string, childId: string, contactOrder: number) =>
+    post<void>('/api/admin/guardian-links/contact-order', { guardian_id: guardianId, child_id: childId, contact_order: contactOrder }),
+
   invitationCodes: (_u: SessionUser, f: { classId?: number | ''; status?: string } = {}) =>
     get<InvitationCodeRow[]>('/api/admin/invitations' + qs({
       class_id: f.classId ?? '', status: f.status ?? '',

@@ -4104,6 +4104,8 @@ const adminApi2 = {
       const a = findAccount(g.account_id)!;
       const links = db.guardianChildren.filter((gc) => gc.guardian_id === g.guardian_id).map((gc) => ({
         ...gc, child_name: childName(gc.child_id),
+        // 連絡順。無ければ 1（server/schema.sql の既定。server/api_admin.go の handleGuardianAccounts と同じ）
+        contact_order: gc.contact_order ?? 1,
         // 終了した紐づけを「紐づけを戻す」で戻せる最後の日（server/api_admin.go の handleGuardianAccounts と同じ）
         ...(gc.link_status === '2' && restoreLinkUntil(gc.ended_at) !== null ? { restore_until: restoreLinkUntil(gc.ended_at)! } : {}),
       }));
@@ -4166,6 +4168,30 @@ const adminApi2 = {
     // 有効な紐づけが無くなったことによる停止は、システムが行った変更として、操作者を「システム」で別の行に残す
     // （基本設計書「操作ログの記録」(4-2)。server/api_admin.go の handleEndGuardianLink と同じ）
     if (stopped) logSystem('7', '2', 'm_account', g?.account_id ?? null, childId, '有効', '停止（有効な紐づけがゼロになったため）');
+    return ok(undefined);
+  },
+
+  /**
+   * 紐づけごとの連絡順を変える（管理者のみ。保護者アカウント管理画面 (7-8) 項目11。詳細設計書「保護者と連絡順（職員）」(4-16) (1)）。
+   * 1〜99 の整数。違えば「連絡順は1〜99の数で入力してください。」（【仮置き】上限と文言。web/仮置き値.md）。
+   * 紐づけが無ければ「紐づけが見つかりません」。終了・猶予中の紐づけも変えられる。重なりは拒まない（並びは連絡順、保護者の ID）。
+   * 操作ログは 7・2（表 t_guardian_child、前後は {"連絡順": n}）。変わらなければ残さない。知らせは送らない。
+   * server/api_admin.go の handleGuardianContactOrder と同じ
+   */
+  async setGuardianContactOrder(user: SessionUser, guardianId: string, childId: string, contactOrder: unknown): Promise<void> {
+    if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
+    if (typeof contactOrder !== 'number' || !Number.isInteger(contactOrder) || contactOrder < 1 || contactOrder > 99) {
+      return fail(MSG.contactOrderRange);
+    }
+    const gc = db.guardianChildren.find((x) => x.guardian_id === guardianId && x.child_id === childId);
+    if (!gc) return fail('紐づけが見つかりません');
+    const old = gc.contact_order ?? 1;
+    if (old !== contactOrder) {
+      gc.contact_order = contactOrder;
+      const g = db.guardians.find((x) => x.guardian_id === guardianId);
+      log(user.account_id, '7', '2', 't_guardian_child', g?.account_id ?? null, childId,
+        fieldsJSON([['連絡順', old]]), fieldsJSON([['連絡順', contactOrder]]));
+    }
     return ok(undefined);
   },
 

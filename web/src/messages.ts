@@ -78,6 +78,8 @@ export const MSG = {
      基本設計書「メッセージ一覧」(4-12) の「連絡先1の欠落」、詳細設計書「連絡先の変更」(4-15 (2))・「本書で足す文言」(4-1 (6))） */
   phone1Missing: '連絡先1（電話番号）を入力してください。急ぎのときに園からお電話するために使います。',
   phoneShape: '電話番号は、数字とハイフンで20文字以内で入力してください。',
+  /** 連絡順の範囲の外（server/api_admin.go の msgContactOrder。【仮置き】上限と文言。図/画面詳細図 (7-8) 項目11） */
+  contactOrderRange: '連絡順は1〜99の数で入力してください。',
   /** 保存できなかったとき（server/messages.go の msgContactSaveFailed）。モックでは連絡先の行が無いときだけ */
   contactSaveFailed: '保存できませんでした。もう一度お試しください。',
   /* 規約に同意しない（server/api_auth.go の termsNotAgreedMessage と同じ。基本設計書「メッセージ一覧」(4-12)） */

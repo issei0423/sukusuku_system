@@ -231,6 +231,7 @@ func (a *app) routeAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/guardian-accounts", a.handleGuardianAccounts)
 	mux.HandleFunc("POST /api/admin/guardian-links/end", a.handleEndGuardianLink)
 	mux.HandleFunc("POST /api/admin/guardian-links/restore", a.handleRestoreGuardianLink)
+	mux.HandleFunc("POST /api/admin/guardian-links/contact-order", a.handleGuardianContactOrder)
 	mux.HandleFunc("GET /api/admin/invitations", a.handleInvitationCodes)
 	mux.HandleFunc("POST /api/admin/invitations", a.handleIssueOneInvitationCode)
 	mux.HandleFunc("POST /api/admin/invitations/bulk", a.handleIssueInvitationCodes)
