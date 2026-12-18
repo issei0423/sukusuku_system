@@ -818,6 +818,11 @@ test.describe('サーバA（通常）：ホーム', () => {
     test('01-035 園児1人・記録の無い日', async ({ page, playwright }) => {
       // 設定画面に園の電話番号の欄が無いため、設定マスタを SQL で書き換える（シート07 の範囲）
       sqlRun(`UPDATE m_setting SET setting_value = '03-0000-1035' WHERE setting_key = 'facility.phone_number'`);
+      // デモデータには「きょう 10:30 のさくら組のクラスのようす」がある。クラスのようすは園児の記録ではなく、クラスの全員の「きょう」に出る
+      //   （詳細設計書「保護者ホーム」(2-5)）。時刻が 10:30 を過ぎると「きょうのようす」に載り、④「まだきょうの記録はありません」が出なくなる
+      //   （12-10 の回は未明で通り、12-11 の夜の回で落ちた）。このケースの前提「記録の無い日」にするため、さくら組のクラスのようすを消しておく
+      //   （このサーバは describe ごとに立て直すので、ほかのケースには響かない）
+      sqlRun(`DELETE FROM t_contact_class WHERE class_id = 1`);
       const api = await adminApi(playwright);
       const g = await makeGuardian(page, api, '01-035');
       await page.reload();

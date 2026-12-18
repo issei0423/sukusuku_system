@@ -95,7 +95,11 @@ function homeCell(page: Page) {
 /** 保護者の窓で、園児の連絡帳画面（きょう）を開く */
 async function guardianContact(browser: import('@playwright/test').Browser, testInfo: import('@playwright/test').TestInfo, who: 'guardian' | 'guardianMurata' | 'guardianKubota' = 'guardian') {
   const g = await openWindow(browser, testInfo, who);
-  await g.getByRole('navigation', { name: '主な画面' }).getByRole('link', { name: /連絡帳/ }).click();
+  // 下のタブの「連絡帳」は、保護者ホームが園児を読み込むまでは行き先が「きょう」（/guardian）で、読み込んだあとに園児の連絡帳へ変わる
+  //   （layouts/GuardianLayout.tsx の destinations）。ログイン直後に押すと、移らずにホームのままになるため、行き先が変わるのを待ってから押す
+  const tab = g.getByRole('navigation', { name: '主な画面' }).getByRole('link', { name: /連絡帳/ });
+  await expect(tab).toHaveAttribute('href', /\/guardian\/contact\//);
+  await tab.click();
   await expect(g.getByRole('heading', { name: /の連絡帳$/, level: 1 })).toBeVisible();
   return g;
 }
