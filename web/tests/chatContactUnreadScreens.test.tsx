@@ -69,10 +69,18 @@ describe('保護者の連絡帳画面：この日の連絡帳について園に�
     expect(sent.querySelector('.bubble')?.textContent).toBe('受入テスト 連絡帳の質問');
   });
 
-  it('開き直した個人チャットには、引用が入力欄に付き直さない', async () => {
-    open('/guardian/chat', nishida);
-    await waitFor(() => expect(screen.queryAllByRole('button').length).toBeGreaterThan(0), { timeout: 3000 });
-    expect(screen.queryByRole('button', { name: '引用を外す' })).toBeNull();
+  it('quote_date の無い ?room= で開き直した（再読み込みした）個人チャットは、そのまま開き、引用は入力欄に付き直さない', async () => {
+    open('/guardian/chat?room=6', nishida);
+    const box = await screen.findByRole('textbox', { name: 'メッセージを入力' }, { timeout: 3000 });
+    const compose = box.closest('.guardian-message-compose') as HTMLElement;
+    expect(within(compose).queryByRole('button', { name: '引用を外す' })).toBeNull();
+    expect(compose.textContent).not.toContain(CHIP);
+  });
+
+  it('quote_date が日付の形でなければ、個人チャットは開くが引用は付けない', async () => {
+    open('/guardian/chat?room=6&quote_date=あした', nishida);
+    const box = await screen.findByRole('textbox', { name: 'メッセージを入力' }, { timeout: 3000 });
+    expect(within(box.closest('.guardian-message-compose') as HTMLElement).queryByRole('button', { name: '引用を外す' })).toBeNull();
   });
 
   it('猶予期間中（紐づけが有効でない）は、ボタンを出さない', async () => {

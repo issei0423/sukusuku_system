@@ -165,13 +165,17 @@ export default function GuardianChatScreen() {
   useEffect(() => { setMenuId(null); setError(null); }, [roomId]);
   /*
    * 連絡帳画面の「この日の連絡帳について園にたずねる」から開いたとき（/guardian/chat?room=…&quote_date=…）。
-   * その個人チャットを開き、入力欄の上に連絡帳の引用を添える。読んだらクエリを消す（再読み込みで二重に付かないように）
+   * その個人チャットを開き、入力欄の上に連絡帳の引用を添える。読んだら quote_date を消す（再読み込みで二重に付かないように）。
+   * room は残す（再読み込みしても、その個人チャットが開いたままになる）。一覧へ戻ったら room も消す
    * （詳細設計書「チャット画面（職員・保護者）」(2-9 (7))）
    */
+  const openedFromQuery = useRef(false);
   useEffect(() => {
+    if (openedFromQuery.current || !rooms.data) return;
     const wanted = Number(params.get('room'));
+    if (!wanted) return;
+    openedFromQuery.current = true;
     const date = params.get('quote_date');
-    if (!rooms.data || !wanted) return;
     const view = rooms.data.find((r) => r.room.chat_room_id === wanted && r.room.room_type === '4');
     if (view) {
       setRoomId(wanted);
@@ -179,10 +183,16 @@ export default function GuardianChatScreen() {
         setQuotes((q) => ({ ...q, [wanted]: { kind: 'contact', date } }));
         setFocusComposer(true);
       }
+      setParams({ room: String(wanted) }, { replace: true });
+    } else {
+      setParams({}, { replace: true });
     }
-    setParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rooms.data]);
+  useEffect(() => {
+    if (roomId === null && openedFromQuery.current && params.has('room')) setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
   useEffect(() => {
     if (!focusComposer || !input.current) return;
     input.current.focus();

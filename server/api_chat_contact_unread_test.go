@@ -269,17 +269,15 @@ func TestUnreadFamilies(t *testing.T) {
 		}
 	})
 
-	t.Run("個人チャットは 1 家庭", func(t *testing.T) {
-		// room 6 のメッセージは保護者が送ったものが多い。担任（鈴木）が送ったものを選ぶ
-		var id int64
-		a.db.QueryRow(`SELECT chat_message_id FROM t_chat_message WHERE chat_room_id = 6 AND sender_account_id = 3 ORDER BY chat_message_id LIMIT 1`).Scan(&id)
-		if id == 0 {
-			sid := sentID(t, call(t, h, suzuki, "POST", "/api/chat/rooms/6/messages", `{"body":"連絡です。"}`).Body)
-			id = sid
-		}
+	t.Run("個人チャットは 1 家庭。読んだ家庭は出ない", func(t *testing.T) {
+		id := sentID(t, call(t, h, suzuki, "POST", "/api/chat/rooms/6/messages", `{"body":"連絡です。"}`).Body)
 		got := unreadOf(t, h, suzuki, id)
 		if got.FamilyTotal != 1 || got.ids() != "C001" {
 			t.Fatalf("個人チャット = %d・%s, want 1・C001", got.FamilyTotal, got.ids())
+		}
+		addRead(t, a, id, 6, now())
+		if got := unreadOf(t, h, suzuki, id); got.FamilyTotal != 1 || got.UnreadCount != 0 {
+			t.Fatalf("読んだあと = %d・%d, want 1・0", got.FamilyTotal, got.UnreadCount)
 		}
 	})
 
