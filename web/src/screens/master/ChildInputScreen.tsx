@@ -18,6 +18,7 @@ import type { Sex, PhotoConsentLevel } from '../../api/types';
 import type { ChildInput } from '../../api/client';
 import { MSG } from '../../messages';
 import { BackIcon, AddIcon, CloseIcon, ForwardIcon } from '../../components/icons';
+import ChildGuardiansSection from './ChildGuardiansSection';
 
 // 体温として入力しうる範囲（基本設計書「入力項目の制約値」(4-9)）
 const TEMPERATURE_MIN = 30.0;
@@ -264,6 +265,9 @@ export default function ChildInputScreen() {
           <button onClick={() => set('medical_histories', [...form.medical_histories, ''])}><AddIcon />既往歴を追加</button>
         </div>
       </section>
+
+      {/* 保護者と緊急連絡先（図/画面詳細図 (7-2) 項目22）。登録のときは、まだ紐づく保護者がいないので出さない */}
+      {mode === 'edit' && childId && <ChildGuardiansSection childId={childId} />}
 
       <div className="row-end adm-form-actions">
         <button onClick={() => navigate('/staff/children')}><CloseIcon />やめる</button>

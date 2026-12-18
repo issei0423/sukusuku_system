@@ -865,6 +865,8 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 		LinkedAt   string  `json:"linked_at"`
 		EndedAt    *string `json:"ended_at"`
 		ChildName  string  `json:"child_name"`
+		// 連絡順（緊急時に何番目にかけるか）。紐づけごとの値で、管理者が決める（handleGuardianContactOrder）
+		ContactOrder int `json:"contact_order"`
 		// 終了した紐づけを「紐づけを戻す」で、解除のあいだも読める形で戻せる最後の日（restoreLinkDays）。
 		// 過ぎたら（付いていなければ）「結び直す」になる。終了でなければ付けない
 		RestoreUntil *string `json:"restore_until,omitempty"`
@@ -913,7 +915,7 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 
 	for i := range out {
-		lr, err := a.db.Query(`SELECT guardian_id, child_id, IFNULL(relationship,''), link_status, linked_at, ended_at
+		lr, err := a.db.Query(`SELECT guardian_id, child_id, IFNULL(relationship,''), link_status, linked_at, ended_at, contact_order
 			FROM t_guardian_child WHERE guardian_id = ? ORDER BY child_id`, out[i].Guardian.GuardianID)
 		if err != nil {
 			continue
@@ -924,7 +926,7 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 				l     link
 				ended sql.NullString
 			)
-			if lr.Scan(&l.GuardianID, &l.ChildID, &l.Relation, &l.LinkStatus, &l.LinkedAt, &ended) == nil {
+			if lr.Scan(&l.GuardianID, &l.ChildID, &l.Relation, &l.LinkStatus, &l.LinkedAt, &ended, &l.ContactOrder) == nil {
 				l.EndedAt = nullStr(ended)
 				if l.LinkStatus == "2" {
 					l.RestoreUntil = restoreLinkUntil(ended)
@@ -942,6 +944,69 @@ func (a *app) handleGuardianAccounts(w http.ResponseWriter, r *http.Request) {
 		out[i].Links = ls
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// 連絡順の範囲。画面詳細図「保護者アカウント管理画面（管理者）」(7-8) 項目11「1〜99 の整数」。【仮置き】上限と文言（web/仮置き値.md）
+const (
+	contactOrderMin = 1
+	contactOrderMax = 99
+	msgContactOrder = "連絡順は1〜99の数で入力してください。"
+)
+
+/*
+handleGuardianContactOrder は、紐づけごとの連絡順を変える（管理者だけ）。
+典拠：詳細設計書「保護者と連絡順（職員）」(4-16) (1)、図/画面詳細図 (7-8) 項目11、ナレッジ/決定事項.md 2026-12-11。
+
+  - 要求 {guardian_id, child_id, contact_order}、応答 {ok: true}
+  - contact_order は 1〜99 の整数。違えば 400「連絡順は1〜99の数で入力してください。」（上限と文言は【仮置き】）
+  - 紐づけが無ければ 404「紐づけが見つかりません」。終了・猶予中の紐づけも変えられる
+  - 重なりは拒まない（並びは contact_order、guardian_id）
+  - 操作ログは 7・2（表 t_guardian_child、対象は保護者のアカウント、前後は {"連絡順": n}）。変わらなければ残さない。知らせは送らない
+*/
+func (a *app) handleGuardianContactOrder(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		GuardianID   string `json:"guardian_id"`
+		ChildID      string `json:"child_id"`
+		ContactOrder any    `json:"contact_order"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	n, isNum := req.ContactOrder.(float64)
+	if !isNum || n != float64(int(n)) || n < contactOrderMin || n > contactOrderMax {
+		writeErr(w, http.StatusBadRequest, msgContactOrder)
+		return
+	}
+	order := int(n)
+	var old int
+	var accountID sql.NullInt64
+	err := a.db.QueryRow(`SELECT gc.contact_order, g.account_id FROM t_guardian_child gc
+		JOIN m_guardian g ON g.guardian_id = gc.guardian_id
+		WHERE gc.guardian_id = ? AND gc.child_id = ?`, req.GuardianID, req.ChildID).Scan(&old, &accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "紐づけが見つかりません")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "連絡順を変更できませんでした")
+		return
+	}
+	if old != order {
+		if _, err := a.db.Exec(`UPDATE t_guardian_child SET contact_order = ? WHERE guardian_id = ? AND child_id = ?`,
+			order, req.GuardianID, req.ChildID); err != nil {
+			writeErr(w, http.StatusInternalServerError, "連絡順を変更できませんでした")
+			return
+		}
+		before := []field{{"連絡順", old}}
+		after := []field{{"連絡順", order}}
+		a.log(u.AccountID, fnAccount, opUpdate, "t_guardian_child", nullInt(accountID), s(req.ChildID),
+			s(fieldsJSON(before)), s(fieldsJSON(after)))
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 const accountColumnsPrefixed = `a.account_id, a.email, a.role, a.status, a.is_temp_password,
