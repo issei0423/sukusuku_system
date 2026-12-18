@@ -15,18 +15,18 @@ import * as db from './mockDb';
 import { SETTING_ORDER, SETTING_SPECS, settingOrderProblem } from './settingSpecs';
 import { DEFAULT_MILESTONE_MONTHS, parseMilestones, recommendedScheduleDate } from './devSchedule';
 import { CURRENT_TERMS_VERSION } from './mockDb';
-import type { AbnormalGuardianNoticeInput, ChildGuardianRow } from './shapes';
+import type { AbnormalGuardianNoticeInput, ChildGuardianRow, MisdeliveryInput, RetractedRow } from './shapes';
 import { GUARDIAN_NOTICE_METHOD_ORDER, RESTORE_LINK_DAYS } from './codes';
 import type { ClassAdminRow, ClassSaveInput, DiaryTemplate, GuardianNoticeMethod, PhraseRecord } from './types';
 import type {
   Account, Child, ClassRoom, Diary, DiaryContactChange, DiaryIncident, SessionUser, Role,
   InvitationCode, NapRecord, NapSession, NapAbnormal, PhysicalRecord, GrowthStandard,
   DevelopmentCheck, DevelopmentResultRecord, DevelopmentItem, ChatRoom, ChatMessage,
-  OperationLog, Allergy, FunctionType, OperationType, Paged, Handout,
+  OperationLog, Allergy, FunctionType, OperationType, Paged, Handout, HandoutType,
   CalendarEvent, CalendarMonth, CalendarEventInput, CurrentTerms, Guardian,
   ContactHomeRecord, ContactEventRecord, ContactClassRecord, ContactFacilityRecord, NapSleepRecord, NapExclusionRecord,
 } from './types';
-import type { ContactPhotoRecord, PhotoConsentLevel, GuardianChild } from './types';
+import type { ContactPhotoRecord, PhotoConsentLevel, GuardianChild, MisdeliveryRecord } from './types';
 import type { ContactPhoto, SendPhotoInput, SendPhotoResult, PendingDiary } from './shapes';
 import { photoConsentMessage } from '../messages';
 import {
@@ -1789,6 +1789,9 @@ export const chatApi = {
         ...(isStaff && m.quote_contact_date && roomType === '4'
           ? { quote_contact_readable: contactAccess(user, db.chatRooms.find((r) => r.chat_room_id === roomId)?.child_id ?? '').read } : {}),
         reactions: reactionSummary(m.chat_message_id, user.account_id, isStaff ? roomId : undefined),
+        // 掲載の知らせには配布物の種類を添える。取り消した知らせには出さない（server/api_chat.go の HandoutType と同じ）
+        ...(m.source_type === '4' && m.source_id !== null && !m.is_deleted
+          ? handoutTypeOf(m.source_id) : {}),
       })));
   },
 
@@ -2544,68 +2547,170 @@ const chatApi2 = {
       .map((a) => ({ account_id: a.account_id, name: accountName(a.account_id), role: a.role })));
   },
 
-  /** 誤送信への対応の記録。管理者のみ（画面詳細図 3-2 の一覧に対応） */
+  /** 誤送信への対応の記録。管理者のみ（画面詳細図 3-2 の一覧に対応）。見出しは、チャットはチャンネル名、連絡帳は園児名かクラス名 */
   async misdeliveryRecords(user: SessionUser) {
     if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
-    return ok(db.misdeliveryRecords.map((r) => {
-      const m = db.chatMessages.find((x) => x.chat_message_id === r.chat_message_id);
-      const room = m ? db.chatRooms.find((x) => x.chat_room_id === m.chat_room_id) : undefined;
-      return { ...r, room_name: room?.room_name ?? '―', staff_name: staffName(r.staff_id) };
-    }));
+    return ok(db.misdeliveryRecords.map((r) => ({
+      ...r, room_name: misdeliveryHeading(r.target_type, r.target_id), staff_name: staffName(r.staff_id),
+    })));
   },
 
-  async addMisdeliveryRecord(
-    user: SessionUser,
-    input: { chat_message_id: number; occurred_at: string; was_read: boolean; response: string },
-  ): Promise<void> {
+  /**
+   * 誤送信への対応を記録する（server/api_misdelivery.go の handleAddMisdeliveryRecord と同じ）。
+   * 対象は種類と ID で指す。chat_message_id だけのときは種類 1。取り消した時点で読んでいた家庭の数と既読の有無は、
+   * システムが数えて入れる（図/画面詳細図 (4-4) 項目5）ため、要求の was_read は読まない
+   */
+  async addMisdeliveryRecord(user: SessionUser, input: MisdeliveryInput): Promise<void> {
     if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
     if (!input.response.trim()) return fail(MSG.misdeliveryResponseRequired);
     if (tooLong(input.response, 1000)) return fail('とった対応は1,000文字以内で入力してください。');
     // 発生日時は必須（図/画面詳細図.md「誤送信対応記録画面（管理者）」(4-4) 項目3）。記録した時刻で埋めない
-    // （GitHub Issue #178 の 1。server/api_chat.go の handleAddMisdeliveryRecord と同じ）
+    // （GitHub Issue #178 の 1。server/api_misdelivery.go の handleAddMisdeliveryRecord と同じ）
     if (!input.occurred_at) return fail('発生日時を入力してください');
     if (!isISODateTime(input.occurred_at)) return fail('発生日時の形式が正しくありません');
+    let type = input.target_type ?? '';
+    let id = input.target_id ?? 0;
+    if (type === '') {
+      type = '1';
+      if (id === 0) id = input.chat_message_id ?? 0;
+    }
+    if (!['1', '2', '3', '4'].includes(type)) return fail('対象の種類が正しくありません');
+    const counts = misdeliveryTargetCounts(type, id);
+    if (!counts) return fail('記録する取り消しが見つかりません');
     db.misdeliveryRecords.unshift({
-      misdelivery_record_id: nextId(), staff_id: user.staff_id!, ...input,
+      misdelivery_record_id: nextId(), target_type: type as MisdeliveryRecord['target_type'], target_id: id,
+      chat_message_id: type === '1' ? id : null, occurred_at: input.occurred_at,
+      was_read: counts.family_count > 0, read_family_count: counts.family_count,
+      response: input.response, staff_id: user.staff_id!,
     });
-    log(user.account_id, '2', '1', 't_misdelivery_record', input.chat_message_id, null, null, '誤送信への対応を記録');
+    log(user.account_id, '2', '1', 't_misdelivery_record', id, null, null, '誤送信への対応を記録');
     return ok(undefined);
   },
 
   /**
-   * 取消済みで、まだ対応を記録していないメッセージ。誤送信への対応の記録と同じく管理者に限る
+   * 取消済みで、まだ対応の記録が無いもの（チャットの削除と連絡帳の取り消し）。誤送信への対応の記録と同じく管理者に限る
    * （基本設計書「権限と利用可能機能」(6-1)「誤送信への対応の記録｜管理者のみ」。GitHub Issue #177 の 3）。
-   * 【仮置き】並びは送信の新しい順、同じ時刻はあとで送ったもの（メッセージの番号の大きいもの）を先にする
-   * （web/仮置き値.md「一覧の並び順」。サーバ側の server/api_chat.go の handleRetractedWithoutRecord と同じ。GitHub Issue #177 の 7）
+   * 【仮置き】並びは送信の新しい順、同じ時刻はあとで送ったもの（番号の大きいもの）を先にする
+   * （web/仮置き値.md「一覧の並び順」。サーバ側の server/api_misdelivery.go の pendingMisdeliveries と同じ。GitHub Issue #177 の 7）
    */
-  async retractedWithoutRecord(user: SessionUser) {
+  async retractedWithoutRecord(user: SessionUser): Promise<RetractedRow[]> {
     if (user.role !== '1') return fail(ADMIN_ONLY_MESSAGE);
-    return ok(retractedMessagesWithoutRecord()
-      .sort((a, b) => b.sent_at.localeCompare(a.sent_at) || b.chat_message_id - a.chat_message_id)
-      .map((m) => ({
-        chat_message_id: m.chat_message_id,
-        room_name: db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)?.room_name ?? '―',
-        sent_at: m.sent_at,
-        deleted_at: m.deleted_at,
-        sender_name: accountName(m.sender_account_id),
-      })));
+    return ok(pendingMisdeliveries());
   },
 };
+
+/** 記録済みの行の見出し（server/api_misdelivery.go の misdeliveryHeading） */
+function misdeliveryHeading(type: string, id: number): string {
+  if (type === '1') {
+    const m = db.chatMessages.find((x) => x.chat_message_id === id);
+    return m ? db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)?.room_name ?? '―' : '―';
+  }
+  if (type === '3') {
+    const c = db.contactClasses.find((x) => x.contact_class_id === id);
+    return c ? className(c.class_id) : '―';
+  }
+  const row = type === '2' ? db.contactEvents.find((x) => x.contact_event_id === id)
+    : db.contactFacilities.find((x) => x.contact_facility_id === id);
+  return row ? childName(row.child_id) : '―';
+}
+
+/** 一覧の行の、削除した時刻までに読んでいた家庭の数と保護者の人数（server/api_misdelivery.go の pendingMisdeliveries） */
+function retractedReaders(m: ChatMessage): { read_family_count: number; read_guardian_count: number } {
+  const r = chatReadersOf(m, m.deleted_at ?? undefined);
+  return { read_family_count: r.family_count, read_guardian_count: r.guardian_count };
+}
+
+/** 出来事の種類の見出し（server/api_misdelivery.go の contactEventLabel） */
+const CONTACT_EVENT_LABEL: Record<string, string> = { '1': '食事', '2': '排せつ', '3': '体温', '4': 'ひとこと', '5': '写真' };
+
+/**
+ * 連絡帳の取り消しの行について、取り消した時点で読んでいた家庭の数と保護者の人数（server/api_misdelivery.go の misdeliveryReadCounts）。
+ * 取り消したときに行へ残した数を写す。空（残していない行）のときは、取り消した時刻までに開いた記録で数え直し、
+ * 数え直せなければ 0。クラスのようすは、取り消す経路が無く数え直す範囲も決まっていないため、空なら 0
+ */
+function misdeliveryReadCounts(
+  type: string, childId: string, date: string, createdAt: string, cancelledAt: string,
+  family: number | null | undefined, guardian: number | null | undefined,
+): { read_family_count: number; read_guardian_count: number } {
+  if (family != null && guardian != null) return { read_family_count: family, read_guardian_count: guardian };
+  if (type === '3' || !childId) return { read_family_count: 0, read_guardian_count: 0 };
+  const r = readersOf([childId], date, createdAt, cancelledAt);
+  return { read_family_count: r.family_count, read_guardian_count: r.guardian_count };
+}
 
 /**
  * 誤送信への対応を記録する取り消しのうち、まだ対応の記録が無いもの。誤送信対応記録画面の「対応の記録がない取り消し」の
  * 一覧（retractedWithoutRecord）と、管理者のダッシュボードの件数（staffSummary）が同じ範囲を数えるよう、1か所に置く
- * （GitHub Issue #141 の 3。サーバ側は server/api_chat.go の retractedWithoutRecordClause）
+ * （GitHub Issue #141 の 3。サーバ側は server/api_misdelivery.go の pendingMisdeliveries・countMisdeliveryPending）
  */
-function retractedMessagesWithoutRecord() {
-  const recorded = new Set(db.misdeliveryRecords.map((r) => r.chat_message_id));
+function pendingMisdeliveries(): RetractedRow[] {
+  const recorded = new Set(db.misdeliveryRecords.map((r) => `${r.target_type}:${r.target_id}`));
   // 配布物の掲載の知らせ（source_type = 4）は対象にしない。取り下げとして操作ログに残る
   // （基本設計書「誤送信への対応」(4-6)。GitHub Issue #98）。日誌・発達身体の共有の知らせ（source_type = 2・3）も
-  // 対象にしない。日誌を園内の記録にしたときにシステムがまとめて取り消したもので、人の誤送信ではない（api_chat.go と同じ）
+  // 対象にしない。日誌を園内の記録にしたときにシステムがまとめて取り消したもので、人の誤送信ではない（api_misdelivery.go と同じ）
   // 【仮置き】保護者が送ったメッセージも対象にしない。誤送信への対応は、園が誤って送ったときのもの（同 (4-6) の
-  // 利用タイミング）であり、保護者の打ちまちがいの取消は当たらない（GitHub Issue #171。api_chat.go と同じ）
-  return db.chatMessages.filter((m) => m.is_deleted && m.source_type === '1'
-    && findAccount(m.sender_account_id)?.role !== '3' && !recorded.has(m.chat_message_id));
+  // 利用タイミング）であり、保護者の打ちまちがいの取消は当たらない（GitHub Issue #171。api_misdelivery.go と同じ）
+  const out: RetractedRow[] = db.chatMessages
+    .filter((m) => m.is_deleted && m.source_type === '1'
+      && findAccount(m.sender_account_id)?.role !== '3' && !recorded.has(`1:${m.chat_message_id}`))
+    .map((m) => ({
+      target_type: '1', target_id: m.chat_message_id, chat_message_id: m.chat_message_id,
+      room_name: db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)?.room_name ?? '―',
+      page_date: null, item_label: '',
+      sent_at: m.sent_at, deleted_at: m.deleted_at, sender_name: accountName(m.sender_account_id),
+      ...retractedReaders(m),
+    }));
+  // 連絡帳（出来事・クラスのようす・園から）。取り消した時刻は、取り消したときに更新した updated_at
+  const row = (type: string, id: number, heading: string, label: string, date: string, sentAt: string, createdAt: string,
+    cancelledAt: string, staffId: string, childId: string, fam: number | null | undefined, gua: number | null | undefined): RetractedRow => ({
+    target_type: type, target_id: id, chat_message_id: null, room_name: heading, page_date: date, item_label: label,
+    sent_at: sentAt, deleted_at: cancelledAt, sender_name: staffName(staffId),
+    ...misdeliveryReadCounts(type, childId, date, createdAt, cancelledAt, fam, gua),
+  });
+  for (const e of db.contactEvents) {
+    if (e.is_deleted && !recorded.has(`2:${e.contact_event_id}`)) {
+      out.push(row('2', e.contact_event_id, childName(e.child_id), CONTACT_EVENT_LABEL[e.event_type] ?? '', e.contact_date,
+        e.recorded_at, e.created_at, e.updated_at, e.staff_id, e.child_id, e.cancel_read_family_count, e.cancel_read_guardian_count));
+    }
+  }
+  for (const c of db.contactClasses) {
+    if (c.is_deleted && !recorded.has(`3:${c.contact_class_id}`)) {
+      out.push(row('3', c.contact_class_id, className(c.class_id), 'クラスのようす', c.contact_date,
+        c.recorded_at, c.created_at, c.updated_at, c.staff_id, '', c.cancel_read_family_count, c.cancel_read_guardian_count));
+    }
+  }
+  for (const f of db.contactFacilities) {
+    if (f.is_deleted && !recorded.has(`4:${f.contact_facility_id}`)) {
+      out.push(row('4', f.contact_facility_id, childName(f.child_id), '園から', f.contact_date,
+        f.recorded_at, f.created_at, f.updated_at, f.staff_id, f.child_id, f.cancel_read_family_count, f.cancel_read_guardian_count));
+    }
+  }
+  // 種類をまたいで番号が重なるときは、種類の小さいほうを先にする（サーバと同じ）
+  return out.sort((a, b) => b.sent_at.localeCompare(a.sent_at) || b.target_id - a.target_id || a.target_type.localeCompare(b.target_type));
+}
+
+/**
+ * 記録する対象の取り消しの存在を確かめ、取り消した時点で読んでいた家庭の数を返す。無ければ null
+ * （server/api_misdelivery.go の misdeliveryTargetCounts）
+ */
+function misdeliveryTargetCounts(type: string, id: number): Readers | null {
+  if (type === '1') {
+    const m = db.chatMessages.find((x) => x.chat_message_id === id);
+    return m ? chatReadersOf(m, m.deleted_at ?? undefined) : null;
+  }
+  const t = type === '2' ? db.contactEvents.find((x) => x.contact_event_id === id)
+    : type === '3' ? db.contactClasses.find((x) => x.contact_class_id === id)
+      : db.contactFacilities.find((x) => x.contact_facility_id === id);
+  if (!t) return null;
+  const childId = 'child_id' in t ? t.child_id : '';
+  const r = misdeliveryReadCounts(type, childId, t.contact_date, t.created_at, t.updated_at, t.cancel_read_family_count, t.cancel_read_guardian_count);
+  return { family_count: r.read_family_count, guardian_count: r.read_guardian_count };
+}
+
+/** 掲載の知らせに添える配布物の種類（server/api_chat.go の HandoutType）。配布物が無ければ添えない */
+function handoutTypeOf(handoutId: number): { handout_type?: HandoutType } {
+  const h = db.handouts.find((x) => x.handout_id === handoutId);
+  return h ? { handout_type: h.handout_type } : {};
 }
 
 /* ============ 午睡チェック（基本設計書「午睡チェック」(4-7)） ============ */
@@ -5004,8 +5109,8 @@ const dashboardApi = {
 
     // 誤送信への対応を記録していない取り消し。記録するのは管理者のため、管理者にのみ数える
     // （図/画面詳細図.md「誤送信対応記録画面（管理者）」(4-4)「この記録は管理者が行う」。GitHub Issue #141 の 3）。
-    // 数える範囲は、同じ画面の「対応の記録がない取り消し」の一覧と同じ（サーバ側は server/api_dashboard.go）
-    const misdeliveryUnrecorded = user.role === '1' ? retractedMessagesWithoutRecord().length : 0;
+    // 数える範囲は、同じ画面の「対応の記録がない取り消し」の一覧と同じ（サーバ側は server/api_dashboard.go の countMisdeliveryPending）
+    const misdeliveryUnrecorded = user.role === '1' ? pendingMisdeliveries().length : 0;
 
     // 異常時の記録のうち、ヒヤリハットを起票していないもの、起票したヒヤリハットが下書きのままのもの
     // （申請していない下書きは「起票済み」として埋もれるため。GitHub Issue #142 の 5。サーバ側は server/api_dashboard.go）
@@ -6505,13 +6610,15 @@ export function canFixContact(user: SessionUser, childId: string, contactDate: s
 
 /**
  * そのページを since 以降に開いた保護者の家庭の数と人数（server/api_contact_events.go の readersOf）。
- * since は記録を保存した時刻（created_at）。時刻を後から付けた記録でも、届く前に開いた家庭を数えない
+ * since は記録を保存した時刻（created_at）。時刻を後から付けた記録でも、届く前に開いた家庭を数えない。
+ * until があれば、その時刻までに開いた分に限る（取り消した時点の数を行に残していない取り消しの数え直し。server の readersOfUntil）
  */
-function readersOf(childIds: string[], date: string, since: string): Readers {
+function readersOf(childIds: string[], date: string, since: string, until?: string): Readers {
   let families = 0;
   let guardians = 0;
   for (const childId of childIds) {
     const n = new Set(db.contactReads.filter((r) => r.child_id === childId && r.contact_date === date && r.read_at >= since
+      && (until === undefined || r.read_at <= until)
       && db.guardianChildren.some((g) => g.child_id === childId && (g.link_status === '1' || g.link_status === '3')
         && db.guardians.find((x) => x.guardian_id === g.guardian_id)?.account_id === r.account_id))
       .map((r) => r.account_id)).size;
@@ -6724,6 +6831,11 @@ const contactEventsApi = {
     const { family_count } = readersOf(childIds, e.contact_date, e.created_at);
     const at = now();
     for (const t of targets) {
+      // 取り消した時点で読んでいた家庭の数と保護者の数を、取り消す行に残す（誤送信への対応の記録が写す。
+      // 取り消したあとに開かれても変わらない。server/api_contact_events.go の handleCancelEvent）
+      const counts = readersOf([t.child_id], t.contact_date, t.created_at);
+      t.cancel_read_family_count = counts.family_count;
+      t.cancel_read_guardian_count = counts.guardian_count;
       t.is_deleted = true;
       t.updated_at = at;
       log(user.account_id, '8', '4', 't_contact_event', t.contact_event_id, t.child_id, fieldsJSON(eventLogFields(t)), null);
@@ -7237,7 +7349,10 @@ const contactFacilityApi = {
     const target = facilityTarget(user, facilityId);
     if (!target.facility) return fail(target.error ?? MSG.contactForbidden);
     const f = target.facility;
-    const { family_count } = readersOf([f.child_id], f.contact_date, f.recorded_at);
+    const { family_count, guardian_count } = readersOf([f.child_id], f.contact_date, f.recorded_at);
+    // 取り消した時点の数を行に残す（誤送信への対応の記録が写す。server/api_contact_facility.go の handleCancelFacility）
+    f.cancel_read_family_count = family_count;
+    f.cancel_read_guardian_count = guardian_count;
     f.is_deleted = true;
     f.updated_at = now();
     log(user.account_id, '8', '4', 't_contact_facility', f.contact_facility_id, f.child_id, fieldsJSON([['body', f.body]]), null);

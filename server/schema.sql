@@ -325,11 +325,15 @@ CREATE TABLE t_chat_reaction (
 
 CREATE TABLE t_misdelivery_record (
   misdelivery_record_id INTEGER PRIMARY KEY AUTOINCREMENT,
-  chat_message_id       INTEGER NOT NULL REFERENCES t_chat_message(chat_message_id),
+  target_type           TEXT    NOT NULL CHECK (target_type IN ('1','2','3','4')),  -- 1:チャット 2:連絡帳の出来事 3:クラスのようす 4:園から
+  target_id             INTEGER NOT NULL,                                          -- 種類に応じた表の主キー（外部キーでは縛れない。作るのは api_misdelivery.go の1か所）
+  chat_message_id       INTEGER REFERENCES t_chat_message(chat_message_id),        -- 種類が1のときだけ。target_id と同じ値
   occurred_at           TEXT    NOT NULL,
   was_read              INTEGER NOT NULL,
+  read_family_count     INTEGER NOT NULL DEFAULT 0,                                -- 取り消した時点で読んでいた家庭の数。システムが入れる
   response              TEXT    NOT NULL,
-  staff_id              TEXT    NOT NULL REFERENCES m_staff(staff_id)
+  staff_id              TEXT    NOT NULL REFERENCES m_staff(staff_id),
+  CHECK ((target_type = '1' AND chat_message_id = target_id) OR (target_type <> '1' AND chat_message_id IS NULL))
 );
 
 -- 配布物（t_handout）。園だより・献立表など、保護者があとから見返すもの。
@@ -635,6 +639,8 @@ CREATE TABLE t_contact_event (
   is_deleted       INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT    NOT NULL,
   updated_at       TEXT    NOT NULL,
+  cancel_read_family_count   INTEGER,                                      -- 取り消した時点で読んでいた家庭の数。取り消していない行と、この列を足す前に取り消した行は空
+  cancel_read_guardian_count INTEGER,
   CHECK ((meal_kind IS NOT NULL AND meal_amount IS NOT NULL) = (event_type = '1')),
   CHECK ((meal_kind IS NULL) = (meal_amount IS NULL)),
   CHECK ((toilet_label IS NOT NULL) = (event_type = '2')),
@@ -661,7 +667,9 @@ CREATE TABLE t_contact_class (
   corrected_at     TEXT,
   is_deleted       INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT    NOT NULL,
-  updated_at       TEXT    NOT NULL
+  updated_at       TEXT    NOT NULL,
+  cancel_read_family_count   INTEGER,                                      -- 取り消した時点で読んでいた家庭の数。取り消していない行と、この列を足す前に取り消した行は空
+  cancel_read_guardian_count INTEGER
 );
 CREATE INDEX ix_contact_class ON t_contact_class (class_id, contact_date);
 
@@ -677,7 +685,9 @@ CREATE TABLE t_contact_facility (
   corrected_at        TEXT,
   is_deleted          INTEGER NOT NULL DEFAULT 0,
   created_at          TEXT    NOT NULL,
-  updated_at          TEXT    NOT NULL
+  updated_at          TEXT    NOT NULL,
+  cancel_read_family_count   INTEGER,                                      -- 取り消した時点で読んでいた家庭の数。取り消していない行と、この列を足す前に取り消した行は空
+  cancel_read_guardian_count INTEGER
 );
 CREATE UNIQUE INDEX ux_contact_facility_alive ON t_contact_facility (child_id, contact_date) WHERE is_deleted = 0;
 

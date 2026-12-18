@@ -75,7 +75,8 @@ describe('誤送信対応の「発生日時」は必須（GitHub Issue #178 の 
     const occurred = screen.getByLabelText('発生日時') as HTMLInputElement;
     // 初期値は対象メッセージの送信日時（画面詳細図 4-4 項目3）
     expect(occurred.value).toBe(sent.sent_at.slice(0, 16));
-    fireEvent.click(screen.getByLabelText('既読は付いていなかった'));
+    // 読んでいた家庭の数はシステムが入れる。既読の有無の選択は無い（画面詳細図 (4-4) 項目2・5）
+    expect(screen.queryByLabelText('既読は付いていなかった')).toBeNull();
     fireEvent.change(screen.getByLabelText('とった対応'), { target: { value: '送信者へ取り消しを依頼した' } });
     const record = screen.getByRole('button', { name: '記録する' }) as HTMLButtonElement;
     expect(record.disabled).toBe(false);

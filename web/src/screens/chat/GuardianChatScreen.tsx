@@ -15,8 +15,8 @@ import { useAsync, useFollowLatest, AUTO_REFRESH_MS } from '../../hooks';
 import { onLive, onRoom } from '../../live';
 import { useSession } from '../../session';
 import { api, accountName } from '../../api/client';
-import { REACTION, SENDER_KIND } from '../../api/codes';
-import { Loading, ErrorBox, Empty } from '../../components/ui';
+import { REACTION, SENDER_KIND, HANDOUT_TYPE } from '../../api/codes';
+import { Loading, ErrorBox, Empty, Tag } from '../../components/ui';
 import { ConfirmDialog } from '../../components/feedback';
 import Reactions from '../../components/Reactions';
 import { useSecondaryAction, keepInViewport, closeOnUserScroll, MENU_OPENED_TEXT } from '../../secondaryAction';
@@ -430,6 +430,12 @@ export default function GuardianChatScreen() {
                         disabled={!draft.trim() || [...draft].length > 1000}>保存</button>
                     </div>
                   </>
+                ) : m.source_type === '4' ? (
+                  /* 掲載の知らせはカード（リンク）。種類と題名のどちらを押しても配布物一覧画面（保護者）へ移る（図/画面詳細図 (4-2) 項目19） */
+                  <Link className="notice-card" to="/guardian/handouts">
+                    {m.handout_type && <Tag label={HANDOUT_TYPE[m.handout_type] ?? 'その他'} />}
+                    {' '}{m.body}
+                  </Link>
                 ) : (
                   m.body
                 )}

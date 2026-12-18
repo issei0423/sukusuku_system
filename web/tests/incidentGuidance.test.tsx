@@ -65,11 +65,11 @@ describe('誤送信対応記録画面の案内（画面詳細図 4-4 項目5・�
     expect(note.textContent).toContain('受け取った家庭と、情報が含まれていた園児の家庭への連絡を含めて記録してください。');
     expect(note.textContent).toContain('漏えいにあたるかどうか・報告が要るかどうかを園で判断したことも、とった対応に書いてください。');
 
-    // 項目5：読まれていたときの注意。受け取った家庭だけでなく、情報が含まれていた園児の家庭も挙げる
+    // 項目5：読んだ家庭の数はシステムが入れる（既読の有無の選択は無い）。読まれていたときの注意は、
+    // 読んだ家庭が無いあいだは出ない（出るときは web/tests/chatCancelNoticeScreens.test.tsx の「読まれている取り消し」）
+    expect(document.body.textContent).toContain('取り消した時点で読んでいた家庭：0 家庭（0 名）');
     expect(document.body.textContent).not.toContain('目に触れた事実が消えません');
-    fireEvent.click(screen.getByLabelText('既読が付いていた'));
-    const alert = await screen.findByText(/目に触れた事実が消えません/);
-    expect(alert.textContent).toContain('受け取った家庭と、情報が含まれていた園児の家庭への連絡を含めて対応を記録してください。');
+    expect(screen.queryByLabelText('既読が付いていた')).toBeNull();
   });
 });
 

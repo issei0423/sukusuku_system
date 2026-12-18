@@ -417,6 +417,12 @@ type ChatMessage struct {
 	QuoteDeleted         bool    `json:"quote_deleted"`
 	// リアクションの集計。種別ごとの人数と、自分が付けているか
 	Reactions []reactionSummary `json:"reactions"`
+	/*
+	 * 掲載の知らせ（source_type = '4'）の配布物の種類（t_handout.handout_type）。知らせのカードに「種類と題名」を出すため
+	 * （図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目19）。ほかのメッセージには入れない。
+	 * 【仮置き】この項目は設計の項目に無い（web/仮置き値.md）
+	 */
+	HandoutType *string `json:"handout_type,omitempty"`
 }
 
 // reactionSummary はメッセージに付いたリアクションの集計（t_chat_reaction から導く）
@@ -555,6 +561,13 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].SenderAccountID)
+		// 掲載の知らせには、配布物の種類を添える（取り消した知らせには出さない。痕跡だけにするため）
+		if out[i].SourceType == "4" && out[i].SourceID != nil && !out[i].IsDeleted {
+			var ht string
+			if a.db.QueryRow(`SELECT handout_type FROM t_handout WHERE handout_id = ?`, *out[i].SourceID).Scan(&ht) == nil {
+				out[i].HandoutType = &ht
+			}
+		}
 		if u.isStaff() && out[i].QuoteContactDate != nil && scope.roomType == "4" {
 			can := a.contactAccess(u, scope.childID).Read
 			out[i].QuoteContactReadable = &can
@@ -1393,151 +1406,5 @@ func (a *app) handleUpdateGroupMembers(w http.ResponseWriter, r *http.Request) {
 	a.log(u.AccountID, fnChat, opUpdate, "t_chat_member", i64(roomID), nil, nil, s("メンバーを編成"))
 	// 加わった人・外れた人の一覧を読み直させる。外れた職員の一覧にも、閲覧のみとして残る（isMember。events.go）
 	a.notifyRoomMembers(roomID)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-// ---- 誤送信への対応の記録（基本設計書「誤送信への対応」(4-6)、5-5） ----
-
-func (a *app) handleMisdeliveryRecords(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireAdmin(w, r); !ok {
-		return
-	}
-	rows, err := a.db.Query(`SELECT d.misdelivery_record_id, d.chat_message_id, d.occurred_at,
-		d.was_read, d.response, d.staff_id, IFNULL(r.room_name, '―')
-		FROM t_misdelivery_record d
-		LEFT JOIN t_chat_message m ON m.chat_message_id = d.chat_message_id
-		LEFT JOIN m_chat_room    r ON r.chat_room_id    = m.chat_room_id
-		ORDER BY d.occurred_at DESC`)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "誤送信対応の記録を取得できませんでした")
-		return
-	}
-	type row struct {
-		MisdeliveryRecordID int64  `json:"misdelivery_record_id"`
-		ChatMessageID       int64  `json:"chat_message_id"`
-		OccurredAt          string `json:"occurred_at"`
-		WasRead             bool   `json:"was_read"`
-		Response            string `json:"response"`
-		StaffID             string `json:"staff_id"`
-		RoomName            string `json:"room_name"`
-		StaffName           string `json:"staff_name"`
-	}
-	out := []row{}
-	for rows.Next() {
-		var x row
-		if rows.Scan(&x.MisdeliveryRecordID, &x.ChatMessageID, &x.OccurredAt,
-			&x.WasRead, &x.Response, &x.StaffID, &x.RoomName) == nil {
-			out = append(out, x)
-		}
-	}
-	rows.Close()
-	for i := range out {
-		out[i].StaffName = a.staffName(out[i].StaffID)
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// retractedWithoutRecordClause は、誤送信への対応を記録する取り消しのうち、まだ対応の記録が無いものの条件
-// （t_chat_message を m とする）。誤送信対応記録画面の「対応の記録がない取り消し」の一覧（handleRetractedWithoutRecord）と、
-// 管理者のダッシュボードの件数（api_dashboard.go の handleStaffSummary）が同じ範囲を数えるよう、1か所に置く
-// （GitHub Issue #141 の 3）。それぞれの条件のわけは、下の handleRetractedWithoutRecord に書いた
-const retractedWithoutRecordClause = `m.is_deleted = 1
-		  AND m.source_type NOT IN ('2','3','4')
-		  AND m.sender_account_id NOT IN (SELECT account_id FROM m_account WHERE role = '3')
-		  AND m.chat_message_id NOT IN (SELECT chat_message_id FROM t_misdelivery_record)`
-
-// handleRetractedWithoutRecord は取消済みで、まだ対応を記録していないメッセージを返す。
-// 「取り消した」だけで終わらせず、既読の有無と対応を残させるため。
-// 配布物の掲載の知らせ（source_type = 4）は対象にしない。配布物を取り下げると知らせも
-// 取り消されるが、それは人が打ったメッセージの誤送信ではなく、取り下げとして操作ログに残る
-// （基本設計書「誤送信への対応」(4-6)。GitHub Issue #98）。
-// 日誌・発達身体の共有の知らせ（source_type = 2・3）も対象にしない。日誌を園内の記録にしたときに、システムが
-// まとめて取り消したもので、人の誤送信ではない（詳細設計書「変える表」(5-3)。db_diary.go の ensureInternalDiary）。
-// 【仮置き】保護者が送ったメッセージも対象にしない。誤送信への対応は、園が他児の記録などを誤って
-// 別の保護者へ送ったときのもの（同 (4-6) の利用タイミング）であり、保護者の打ちまちがいの取消は当たらない。
-// 対象にすると、園長が何か記録するまで一覧に残り続ける（GitHub Issue #171。web/仮置き値.md）
-func (a *app) handleRetractedWithoutRecord(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireAdmin(w, r); !ok {
-		return
-	}
-	// 【仮置き】並びは送信の新しい順、同じ時刻はあとで送ったもの（メッセージの番号の大きいもの）を先にする
-	// （web/仮置き値.md「一覧の並び順」）。モック（web/src/api/mock.ts の retractedWithoutRecord）も同じ並びにした
-	// （GitHub Issue #177 の 7）
-	rows, err := a.db.Query(`SELECT m.chat_message_id, IFNULL(r.room_name, '―'), m.sent_at,
-		m.deleted_at, m.sender_account_id
-		FROM t_chat_message m
-		LEFT JOIN m_chat_room r ON r.chat_room_id = m.chat_room_id
-		WHERE ` + retractedWithoutRecordClause + `
-		ORDER BY m.sent_at DESC, m.chat_message_id DESC`)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "取消メッセージを取得できませんでした")
-		return
-	}
-	type row struct {
-		ChatMessageID int64   `json:"chat_message_id"`
-		RoomName      string  `json:"room_name"`
-		SentAt        string  `json:"sent_at"`
-		DeletedAt     *string `json:"deleted_at"`
-		SenderName    string  `json:"sender_name"`
-		senderID      int64
-	}
-	out := []row{}
-	for rows.Next() {
-		var (
-			x         row
-			deletedAt sql.NullString
-		)
-		if rows.Scan(&x.ChatMessageID, &x.RoomName, &x.SentAt, &deletedAt, &x.senderID) == nil {
-			x.DeletedAt = nullStr(deletedAt)
-			out = append(out, x)
-		}
-	}
-	rows.Close()
-	for i := range out {
-		out[i].SenderName = a.accountName(out[i].senderID)
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (a *app) handleAddMisdeliveryRecord(w http.ResponseWriter, r *http.Request) {
-	u, ok := a.requireAdmin(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		ChatMessageID int64  `json:"chat_message_id"`
-		OccurredAt    string `json:"occurred_at"`
-		WasRead       bool   `json:"was_read"`
-		Response      string `json:"response"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	if strings.TrimSpace(req.Response) == "" {
-		writeErr(w, http.StatusBadRequest, msgMisdeliveryResponseRequired)
-		return
-	}
-	if tooLong(req.Response, 1000) {
-		writeErr(w, http.StatusBadRequest, "とった対応は1,000文字以内で入力してください。")
-		return
-	}
-	// 発生日時は必須（図/画面詳細図.md「誤送信対応記録画面（管理者）」(4-4) 項目3）。
-	// 空のときに記録した時刻を入れると、監査の記録が事実と違う時刻になるため断る（GitHub Issue #178 の 1）
-	if req.OccurredAt == "" {
-		writeErr(w, http.StatusBadRequest, "発生日時を入力してください")
-		return
-	}
-	if !isISODateTime(req.OccurredAt) {
-		writeErr(w, http.StatusBadRequest, "発生日時の形式が正しくありません")
-		return
-	}
-	if _, err := a.db.Exec(`INSERT INTO t_misdelivery_record
-		(chat_message_id, occurred_at, was_read, response, staff_id) VALUES (?, ?, ?, ?, ?)`,
-		req.ChatMessageID, req.OccurredAt, req.WasRead, req.Response, u.staff()); err != nil {
-		writeErr(w, http.StatusInternalServerError, "記録に失敗しました")
-		return
-	}
-	a.log(u.AccountID, fnChat, opCreate, "t_misdelivery_record", i64(req.ChatMessageID), nil, nil,
-		s("誤送信への対応を記録"))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

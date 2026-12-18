@@ -1206,7 +1206,7 @@ test.describe('取消・削除・誤送信への対応', () => {
     await expect.soft(row, '「対応の記録がない取り消し」に行が出る').toBeVisible(SOFT);
     await expect.soft(row, '種類「チャット」').toContainText('チャット', SOFT);
     await expect.soft(row, '送信者（鈴木 浩之）').toContainText('鈴木 浩之', SOFT);
-    await expect.soft(row, '読んでいた家庭の数 1').toContainText('1', SOFT);
+    await expect.soft(row, '読んでいた家庭の数 1').toContainText(/1\s*家庭（\s*1\s*名）/, SOFT);
   });
 
   /* 典拠：要件定義書「誤送信への対応の記録」(4-4 機能一覧)、同「誤送信が発生した場合の扱い」(4-4)、基本設計書「誤送信への対応」(4-7) 処理5、図/画面詳細図「誤送信対応記録画面（管理者）」(4-4) 項目1〜11、同「職員（タブレット／PC）」(1-1) 項目5、図/画面遷移図「チャットツール」(5) */
@@ -1281,7 +1281,7 @@ test.describe('取消・削除・誤送信への対応', () => {
     const row = H.pendingRows(a).filter({ hasText: '連絡帳' }).first();
     await expect(row, '「対応の記録がない取り消し」に連絡帳の行').toBeVisible();
     await expect.soft(row, '園児').toContainText(TARO, SOFT);
-    await expect.soft(row, '読んでいた家庭の数 1').toContainText('1', SOFT);
+    await expect.soft(row, '読んでいた家庭の数 1').toContainText(/1\s*家庭（\s*1\s*名）/, SOFT);
     await evidence(a, '03-032');
     await row.getByRole('button', { name: /対応を記録/ }).click();
     const d = a.getByRole('dialog').last();

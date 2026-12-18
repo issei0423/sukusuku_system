@@ -83,6 +83,12 @@ export const REACTION: Record<string, { emoji: string; label: string }> = {
 /** 個人チャットのスレッドの状態（m_chat_room.thread_status） */
 export const THREAD_STATUS: Record<string, string> = { '1': '未対応', '2': '対応済み' };
 
+/**
+ * 誤送信への対応の対象の種類（誤送信対応記録画面の「対応の記録がない取り消し」の「種類」。図/画面詳細図 (4-4) 項目9「チャット／連絡帳」）。
+ * '1' がチャット。連絡帳の出来事・クラスのようす・園からは、連絡帳の取り消しを同じ一覧へ載せるときに使う
+ */
+export const MISDELIVERY_TARGET_TYPE: Record<string, string> = { '1': 'チャット', '2': '連絡帳', '3': '連絡帳', '4': '連絡帳' };
+
 /** 配布物の種類（t_handout.handout_type） */
 export const HANDOUT_TYPE: Record<string, string> = {
   '1': '園だより', '2': '献立表', '3': '行事のお知らせ', '4': 'クラスだより', '5': 'その他',

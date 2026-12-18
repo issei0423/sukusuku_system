@@ -21,7 +21,7 @@ import type { SessionUser } from '../../api/types';
 import Reactions from '../../components/Reactions';
 import { useSecondaryAction, keepInViewport, closeOnUserScroll, MENU_OPENED_TEXT } from '../../secondaryAction';
 import type { MenuAt, SecondaryActionHandlers } from '../../secondaryAction';
-import { CHAT_ROOM_TYPE, THREAD_STATUS, REACTION, GUARDIAN_ROOM_TYPES, SENDER_KIND } from '../../api/codes';
+import { CHAT_ROOM_TYPE, THREAD_STATUS, REACTION, GUARDIAN_ROOM_TYPES, SENDER_KIND, HANDOUT_TYPE } from '../../api/codes';
 import { charsLeft, formatHM, formatMD } from '../../api/util';
 import type { ChatMessage } from '../../api/types';
 import type { NameMatch } from '../../api/shapes';
@@ -517,8 +517,9 @@ export default function StaffChatScreen() {
       {unreadFor !== null && <UnreadFamiliesDialog messageId={unreadFor} onClose={() => setUnreadFor(null)} />}
 
       {retracting && (
-        <RetractDialog message={retracting} mine={retracting.sender_account_id === user!.account_id}
+        <RetractDialog user={user!} message={retracting} mine={retracting.sender_account_id === user!.account_id}
           isAdmin={user!.role === '1'} guardianRoom={guardianRoom} busy={retractBusy}
+          targetName={current?.recipient?.kind === 'child' ? current.recipient.child_name : current?.room.room_name ?? ''}
           onConfirm={retract} onCancel={() => setRetracting(null)} />
       )}
     </div>
@@ -550,13 +551,31 @@ function retractAction(user: SessionUser, messageId: number): ToastAction {
  * 「管理者がチャット画面で対象のメッセージを削除する」、要件定義書「チャットツール」(4-3)「メッセージの削除」）。
  * そのとき既読が付いていたかを示す（同 (4-6) 2「当該メッセージが既読になっていたかを表示する」）。
  * 誤送信対応の記録は管理者が行う（図/画面詳細図.md「誤送信対応記録画面」(4-4)）。一般の職員には、
- * 誤って送ったときは管理者へ知らせるよう添える（GitHub Issue #141 の 3）
+ * 誤って送ったときは管理者へ知らせるよう添える（GitHub Issue #141 の 3）。
+ *
+ * 確認には、対象の要約（時刻・内容・園児名）と、いま読んでいる家庭の数（保護者が参加するチャンネル）を出す
+ * （図/画面詳細図「共通のダイアログと部品」(1-3) (4) 項目1・2。数えるのはサーバ：GET /api/chat/messages/{id}/readers。
+ * GitHub Issue #454、受け入れテスト 03-028・03-030）。保護者のいないチャンネルは、これまでどおり職員の既読の人数を出す
  */
-function RetractDialog({ message, mine, isAdmin, guardianRoom, busy, onConfirm, onCancel }: {
-  message: ChatMessage; mine: boolean; isAdmin: boolean; guardianRoom: boolean; busy: boolean;
+function RetractDialog({ user, message, mine, isAdmin, guardianRoom, targetName, busy, onConfirm, onCancel }: {
+  user: SessionUser; message: ChatMessage; mine: boolean; isAdmin: boolean; guardianRoom: boolean;
+  /** 対象の園児名（個人チャット）、なければチャンネル名 */
+  targetName: string; busy: boolean;
   onConfirm: () => void; onCancel: () => void;
 }) {
   const readCount = message.read_count ?? 0;
+  // いま読んでいる家庭の数。数えられるまでは null、数えられなかったときは false（取り消し自体は止めない）
+  const [readers, setReaders] = useState<{ family_count: number; guardian_count: number } | null | false>(null);
+  const showReaders = guardianRoom && message.sender_role !== '3';
+  useEffect(() => {
+    if (!showReaders) return;
+    let alive = true;
+    api.chatReaders(user, message.chat_message_id).then((r) => { if (alive) setReaders(r); }, () => { if (alive) setReaders(false); });
+    return () => { alive = false; };
+  }, [message.chat_message_id, showReaders]);
+  // 【仮置き】要約の内容は先頭 40 文字（引用の抜粋と同じ長さ。web/仮置き値.md）
+  const chars = [...message.body];
+  const excerpt = chars.length > 40 ? `${chars.slice(0, 40).join('')}…` : message.body;
   /*
    * 保護者が送ったものは、誤送信対応の対象にしない（server/api_chat.go の handleRetractedWithoutRecord）。
    * 管理者が保護者の発言を消すときは誤送信への対応ではなく、既読（保護者が開いたか）も判断の材料にならないため出さない
@@ -566,20 +585,29 @@ function RetractDialog({ message, mine, isAdmin, guardianRoom, busy, onConfirm, 
     : fromGuardian ? '保護者のメッセージを削除します' : 'メッセージを削除します（誤送信への対応）';
   return (
     <ConfirmDialog title={title}
-      confirmLabel={mine ? '取り消す' : '削除する'} confirmIcon={mine ? <UndoIcon /> : <DeleteIcon />} danger busy={busy} onConfirm={onConfirm} onCancel={onCancel}>
+      confirmLabel={mine ? '取り消す' : '削除する'} confirmIcon={mine ? <UndoIcon /> : <DeleteIcon />} danger busy={busy}
+      confirmDisabled={showReaders && readers === null} onConfirm={onConfirm} onCancel={onCancel}>
       <div className="stack">
         <p>
-          {formatMD(message.sent_at.slice(0, 10))} {formatHM(message.sent_at)} のメッセージを{mine ? '取り消します' : '削除します'}。
+          <strong>{formatMD(message.sent_at.slice(0, 10))} {formatHM(message.sent_at)} {excerpt}{targetName && `（${targetName}）`}</strong>
+        </p>
+        <p>
+          このメッセージを{mine ? '取り消します' : '削除します'}。
           元に戻せません。相手の画面には「このメッセージは取り消されました」と出ます。
         </p>
-        {!fromGuardian && (
+        {!fromGuardian && (showReaders ? (
           <p>
-            <strong>{guardianRoom ? `既読（保護者）：${readCount} 名` : `既読：${readCount} 名`}</strong>
-            {readCount > 0 && '。すでに読まれているため、内容が伝わったことは取り消せません'}
+            <strong>
+              {readers === null ? '読んでいる家庭を確かめています…'
+                : readers === false ? '読んでいる家庭の数を確かめられませんでした。'
+                  : TEXT.cancelReaders(readers.family_count, readers.guardian_count)}
+            </strong>
           </p>
-        )}
+        ) : (
+          <p><strong>{`既読：${readCount} 名`}</strong></p>
+        ))}
         {!fromGuardian && (isAdmin ? (
-          <p>削除したあと、<Link to="/staff/admin/misdelivery">誤送信対応の記録</Link>で、既読の有無ととった対応を記録してください。</p>
+          <p>削除したあと、<Link to="/staff/admin/misdelivery">誤送信対応の記録</Link>で、読んでいた家庭の数ととった対応を記録してください。</p>
         ) : (
           <p>誤って別の家庭やチャンネルへ送ったときは、管理者へ知らせてください。誤送信対応の記録は管理者が残します。</p>
         ))}
@@ -785,7 +813,11 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, can
           * 日誌の共有の知らせ（source_type=2）のカードは出さない（詳細設計書「日誌の画面（作り直し）」(2-13 (1))）
           */}
         {message.source_type === '4' && (
-          <Link className="shared-card" to="/staff/handouts">園からの配布物を開く</Link>
+          <>
+            {/* 知らせに配布物の種類を添える（図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目20、保護者の画面 (4-2) 項目19と同じ） */}
+            {message.handout_type && <Tag label={HANDOUT_TYPE[message.handout_type] ?? 'その他'} />}
+            <Link className="shared-card" to="/staff/handouts">園からの配布物を開く</Link>
+          </>
         )}
       </div>
       {/*

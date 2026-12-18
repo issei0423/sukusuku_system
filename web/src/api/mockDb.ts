@@ -445,7 +445,7 @@ export const chatReads: ChatRead[] = [
 
 /** 誤送信への対応の記録（t_misdelivery_record） */
 export const misdeliveryRecords: MisdeliveryRecord[] = [
-  { misdelivery_record_id: 1, chat_message_id: 10, occurred_at: '2026-08-27T16:12:00', was_read: false,
+  { misdelivery_record_id: 1, target_type: '1', target_id: 10, chat_message_id: 10, occurred_at: '2026-08-27T16:12:00', was_read: false, read_family_count: 0,
     response: '送信から3分後に取消。既読は付いていなかったため、宛先の保護者へは連絡していない。正しい宛先へ送り直した。', staff_id: 'S003' },
 ];
 

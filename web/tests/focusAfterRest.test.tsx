@@ -438,7 +438,6 @@ describe('窓を閉じたあとの読み直しで開いた元が消えるとき�
     press(opener);
     const dialog = await screen.findByRole('dialog', { name: '誤送信への対応を記録する' });
     fireEvent.change(dialog.querySelector('input[type="datetime-local"]')!, { target: { value: `${today()}T10:00` } });
-    fireEvent.click(within(dialog).getByRole('radio', { name: '既読は付いていなかった' }));
     fireEvent.change(within(dialog).getByLabelText('とった対応'), { target: { value: '取り消したことを確かめた（テスト）' } });
     press(within(dialog).getByRole('button', { name: '記録する' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '誤送信への対応を記録する' })).toBeNull(), { timeout: 3000 });

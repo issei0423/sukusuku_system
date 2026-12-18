@@ -46,9 +46,15 @@ export default function PhysicalRecordScreen() {
   const picks = useRef(0);
   const pickChild = (id: string) => { picks.current += 1; setChildId(id); };
 
+  /*
+   * 一覧が届いたら最初の園児を開く（選んでいる園児が一覧に無いときも）。
+   * この処理は描画のあとに走るため、一覧が出た直後に職員が園児を押すと、押した選択があとから最初の園児で上書きされた。
+   * 「いま選んでいる園児」を、更新の時点の値で見て、一覧にあれば動かさない
+   */
   useEffect(() => {
     const t = status.data?.target ?? [];
-    if (t.length > 0 && (!childId || !t.some((c) => c.child_id === childId))) setChildId(t[0].child_id);
+    if (t.length === 0) return;
+    setChildId((cur) => (cur && t.some((c) => c.child_id === cur) ? cur : t[0].child_id));
   }, [status.data]);
 
   const child = status.data?.target.find((c) => c.child_id === childId) ?? null;
