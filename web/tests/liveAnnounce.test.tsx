@@ -20,6 +20,7 @@ import { SessionProvider } from '../src/session';
 import { api } from '../src/api/client';
 import * as db from '../src/api/mockDb';
 import { today } from '../src/api/util';
+import { clearNotice } from '../src/components/feedback';
 import type { SessionUser } from '../src/api/types';
 import type { ContactHomeInput } from '../src/api/shapes';
 
@@ -51,6 +52,8 @@ function open(path: string, user: SessionUser) {
 const startedAt = Date.now();
 afterEach(() => {
   cleanup();
+  // 結果の表示（notify）は部品の外に持つ。前のテストで職員が送った結果の表示を、次のテストへ残さない
+  clearNotice();
   vi.setSystemTime(startedAt);
 });
 

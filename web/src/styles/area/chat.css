@@ -25,6 +25,12 @@
   border-top: 1px solid var(--c-border-weak);
   border-bottom: 1px solid var(--c-border-weak);
 }
+/*
+ * 送ったあとの結果の表示（画面の下端に重ねて出す）が出ている間は、入力欄の下の「送信」を覆わないよう、3つの領域を
+ * 表示が覆うぶん（--toast-cover。ToastHost が測る）だけ低くする。続けて送るときに「送信」を押せなくなるため（受け入れテスト 03-027）。
+ * 表示が消えれば元の高さに戻る
+ */
+.staff-body:has(> .toast) .chat3 { height: calc(100vh - var(--header-h) - var(--main-pad) * 2 - 72px - var(--toast-cover, 0px)); }
 .chat-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .chat-pane + .chat-pane { border-left: 1px solid var(--c-border-weak); }
 /* 領域の題：地は付けず、下に罫線。3つの領域で高さをそろえ、罫線が横に通るようにする */
