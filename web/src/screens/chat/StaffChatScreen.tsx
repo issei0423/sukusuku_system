@@ -607,7 +607,7 @@ function RetractDialog({ user, message, mine, isAdmin, guardianRoom, targetName,
           <p><strong>{`既読：${readCount} 名`}</strong></p>
         ))}
         {!fromGuardian && (isAdmin ? (
-          <p>削除したあと、<Link to="/staff/admin/misdelivery">誤送信対応の記録</Link>で、既読の有無ととった対応を記録してください。</p>
+          <p>削除したあと、<Link to="/staff/admin/misdelivery">誤送信対応の記録</Link>で、読んでいた家庭の数ととった対応を記録してください。</p>
         ) : (
           <p>誤って別の家庭やチャンネルへ送ったときは、管理者へ知らせてください。誤送信対応の記録は管理者が残します。</p>
         ))}

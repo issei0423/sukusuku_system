@@ -57,16 +57,17 @@ func (a *app) handleStaffSummary(w http.ResponseWriter, r *http.Request) {
 	// 誤送信への対応を記録していない取り消し。記録するのは管理者のため、管理者にのみ数える
 	// （図/画面詳細図.md「誤送信対応記録画面（管理者）」(4-4)「この記録は管理者が行う」。GitHub Issue #141 の 3）。
 	// 管理者が誤送信対応の画面を自分から開かないと気づけなかった。数える範囲は、同じ画面の「対応の記録がない取り消し」の
-	// 一覧と同じ（api_chat.go の retractedWithoutRecordClause）。画面側のモック（web/src/api/mock.ts の staffSummary）も同じ規則。
+	// 一覧と同じ（api_misdelivery.go の countMisdeliveryPending）。チャットの削除に連絡帳の取り消しも数える。画面側のモック（web/src/api/mock.ts の staffSummary）も同じ規則。
 	// 【仮置き】職員ダッシュボードの項目表（同「職員ダッシュボード」(2-6)）に無い行である（web/仮置き値.md）。
 	// 数え損ねたときは 0 件として返さず、エラーにする。「0 件」は「記録の漏れなし」と読まれるため
 	misdeliveryUnrecorded := 0
 	if u.isAdmin() {
-		if err := a.db.QueryRow(`SELECT COUNT(*) FROM t_chat_message m WHERE ` + retractedWithoutRecordClause).
-			Scan(&misdeliveryUnrecorded); err != nil {
+		n, err := a.countMisdeliveryPending()
+		if err != nil {
 			writeErr(w, http.StatusInternalServerError, "集計に失敗しました")
 			return
 		}
+		misdeliveryUnrecorded = n
 	}
 
 	children, err := a.visibleChildren(u)

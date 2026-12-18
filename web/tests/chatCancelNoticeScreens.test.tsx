@@ -7,7 +7,7 @@
  * 数え方はデータ層のテスト（chatCancelNotice.test.ts）が確かめる。ここは画面の出し方を確かめる。相手はモック（api/mock.ts）。
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../src/App';
 import { SessionProvider } from '../src/session';
@@ -102,12 +102,43 @@ describe('誤送信対応記録画面の「対応の記録がない取り消し�
     open('/staff/admin/misdelivery', admin);
     await settled();
     const headers = Array.from(document.querySelectorAll('thead th')).map((th) => th.textContent);
-    expect(headers).toEqual(expect.arrayContaining(['種類', 'チャンネル', '送信者', '読んでいた家庭']));
+    expect(headers).toEqual(expect.arrayContaining(['種類', 'チャンネルまたは園児', '送信者', '読んでいた家庭']));
     const row = Array.from(document.querySelectorAll<HTMLElement>('tbody tr'))
       .find((r) => r.textContent?.includes('対応を記録する') && r.textContent?.includes('村田 美咲'))!;
     expect(row.textContent).toContain('チャット');
     expect(row.textContent).toContain('鈴木 浩之');
     expect(row.textContent).toContain('1 家庭（1 名）');
+  });
+});
+
+describe('誤送信への対応の記録のダイアログ（受け入れテスト 03-031）', () => {
+  it('読まれている取り消しは、読んでいた家庭の数をシステムが入れ、受け取った家庭と情報が含まれていた園児の家庭への連絡を促す', async () => {
+    const sent = await api.send(teacher, 8, 'D6 （誤送信）読まれた');
+    addRead(sent.chat_message_id, 9);
+    await api.retract(teacher, sent.chat_message_id);
+    open('/staff/admin/misdelivery', admin);
+    await settled();
+    const row = Array.from(document.querySelectorAll<HTMLElement>('tbody tr'))
+      .find((r) => r.textContent?.includes('対応を記録する') && r.textContent?.includes('村田 美咲'))!;
+    fireEvent.click(within(row).getByRole('button', { name: '対応を記録する' }));
+    const dialog = await screen.findByRole('dialog', { name: '誤送信への対応を記録する' });
+    // システムが入れる。入力させない（既読の有無の選択は置かない）
+    expect(dialog.textContent).toMatch(/1\s*家庭（\s*1\s*名）/);
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(dialog.textContent).toContain('情報が含まれていた園児の家庭への連絡');
+    expect(dialog.textContent).toContain('目に触れた事実が消えません');
+    // 記録すると、一覧から消え、記録済みに「チャット」「1 家庭」で出る
+    fireEvent.change(within(dialog).getByLabelText('とった対応'), { target: { value: 'D6 家庭へ電話した' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '記録する' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '誤送信への対応を記録する' })).toBeNull(), { timeout: 3000 });
+    const recorded = await waitFor(() => {
+      const r = Array.from(document.querySelectorAll<HTMLElement>('tbody tr')).find((x) => x.textContent?.includes('D6 家庭へ電話した'));
+      expect(r).toBeTruthy();
+      return r!;
+    }, { timeout: 3000 });
+    expect(recorded.textContent).toContain('チャット');
+    expect(recorded.textContent).toContain('1 家庭');
+    expect(recorded.textContent).toContain('西田 拓也');
   });
 });
 

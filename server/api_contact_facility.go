@@ -223,8 +223,11 @@ func (a *app) handleCancelFacility(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 起点は送った時刻（園からは recorded_at と保存した時刻が同じ）
-	families, _ := a.readersOf([]string{f.ChildID}, f.ContactDate, f.RecordedAt)
-	res, err := a.db.Exec(`UPDATE t_contact_facility SET is_deleted = 1, updated_at = ? WHERE contact_facility_id = ? AND is_deleted = 0`, now(), f.ID)
+	families, guardians := a.readersOf([]string{f.ChildID}, f.ContactDate, f.RecordedAt)
+	// 取り消した時点の家庭の数と保護者の数を行に残す（誤送信への対応の記録が写す。api_contact_events.go の handleCancelEvent と同じ）
+	res, err := a.db.Exec(`UPDATE t_contact_facility SET is_deleted = 1, updated_at = ?,
+		cancel_read_family_count = ?, cancel_read_guardian_count = ? WHERE contact_facility_id = ? AND is_deleted = 0`,
+		now(), families, guardians, f.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, msgContactSaveFailed)
 		return

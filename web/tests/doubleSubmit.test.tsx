@@ -140,7 +140,6 @@ describe('二重送信の防止（Issue #303）', () => {
       return r!;
     }, { timeout: 3000 });
     fireEvent.click(within(row).getByRole('button', { name: '対応を記録する' }));
-    fireEvent.click(screen.getByLabelText('既読は付いていなかった'));
     fireEvent.change(screen.getByLabelText('とった対応'), { target: { value: '二重送信 誤送信の記録' } });
     const button = screen.getByRole('button', { name: '記録する' }) as HTMLButtonElement;
     pressTwice(button);

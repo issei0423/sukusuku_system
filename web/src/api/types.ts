@@ -562,12 +562,19 @@ export interface ChatReaction {
   reaction_type: string;
 }
 
-/** 誤送信への対応の記録（t_misdelivery_record） */
+/**
+ * 誤送信への対応の記録（t_misdelivery_record）。対象は種類と ID で指す（1:チャット 2:連絡帳の出来事 3:クラスのようす 4:園から）。
+ * chat_message_id は種類が 1 のときだけ（target_id と同じ値）。read_family_count は、記録したときに数えて写した、
+ * 取り消した時点で読んでいた家庭の数（基本設計書「チャット」(5-6)）
+ */
 export interface MisdeliveryRecord {
   misdelivery_record_id: number;
-  chat_message_id: number;
+  target_type: '1' | '2' | '3' | '4';
+  target_id: number;
+  chat_message_id: number | null;
   occurred_at: string;
   was_read: boolean;
+  read_family_count: number;
   response: string;
   staff_id: string;
 }
@@ -702,6 +709,9 @@ export interface ContactEventRecord {
   is_deleted: boolean;
   created_at: string;
   updated_at: string;
+  /** 取り消した時点で読んでいた家庭の数と保護者の数（取り消していない行と、デモデータは空）。誤送信への対応の記録が写す */
+  cancel_read_family_count?: number | null;
+  cancel_read_guardian_count?: number | null;
 }
 
 /** クラスのようす（t_contact_class） */
@@ -718,6 +728,8 @@ export interface ContactClassRecord {
   is_deleted: boolean;
   created_at: string;
   updated_at: string;
+  cancel_read_family_count?: number | null;
+  cancel_read_guardian_count?: number | null;
 }
 
 /** 園から（t_contact_facility）。取り消していない行は園児×日に1つ */
@@ -733,6 +745,8 @@ export interface ContactFacilityRecord {
   is_deleted: boolean;
   created_at: string;
   updated_at: string;
+  cancel_read_family_count?: number | null;
+  cancel_read_guardian_count?: number | null;
 }
 
 /** 保護者が開いた時刻（t_contact_read）。1件ずつの既読は持たない */

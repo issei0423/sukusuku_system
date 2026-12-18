@@ -101,7 +101,6 @@ describe('誤送信の記録で、とった対応が空', () => {
     open('/staff/admin/misdelivery', admin);
     fireEvent.click((await screen.findAllByRole('button', { name: /対応を記録する/ }))[0]);
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByLabelText('既読は付いていなかった'));
     const record = within(dialog).getByRole('button', { name: '記録する' }) as HTMLButtonElement;
     expect(record.disabled).toBe(false);
     fireEvent.click(record);
