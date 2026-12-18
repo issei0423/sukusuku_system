@@ -158,7 +158,7 @@ export default function GuardianChatScreen() {
     if (!focusComposer || !input.current) return;
     input.current.focus();
     setFocusComposer(false);
-  });
+  }, [focusComposer, roomId]);
 
   // 読み込み中の表示は最初の1回だけ。読み直しのたびに画面を入れ替えると、入力中の文字や読んでいた位置が失われる
   if (rooms.loading && !rooms.data) return <Loading />;

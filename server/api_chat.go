@@ -390,7 +390,7 @@ type ChatMessage struct {
 	/*
 	 * 引用（園にたずねる）。保護者が個人チャットへ送るときに付け、送った時点で決まって変えない（詳細設計書「チャット」(3-8)）。
 	 * QuoteContactDate は連絡帳の引用の日付。QuoteMessageID は閲覧のみの場のお知らせの引用で、QuoteExcerpt（元の本文の先頭40文字）・
-	 * QuoteRoomName・QuoteRoomID（元のチャンネル。職員が元のチャンネルへ移るために添える）は、読む人がいま元のメッセージを読めるときだけ入れる。
+	 * QuoteRoomName・QuoteRoomID（元のチャンネル。職員が元のチャンネルへ移るために添える。【仮置き】QuoteRoomID は設計の項目に無い。web/仮置き値.md）は、読む人がいま元のメッセージを読めるときだけ入れる。
 	 * 元が取り消されていれば QuoteDeleted が真で、QuoteExcerpt は入れない（詳細設計書「チャット」(4-14 (2))。api_chat_quote.go）
 	 */
 	QuoteContactDate *string `json:"quote_contact_date"`

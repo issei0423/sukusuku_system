@@ -435,7 +435,7 @@ export interface ChatMessage {
   /**
    * 引用（園にたずねる）。保護者が個人チャットへ送るときに付け、送った時点で決まって変えない（詳細設計書「チャット」(3-8)）。
    * quote_message_id は閲覧のみの場のお知らせの引用。quote_excerpt（元の本文の先頭40文字）・quote_room_name・quote_room_id
-   * （元のチャンネル。職員が元のチャンネルへ移るために添える）は、読む人がいま元のメッセージを読めるときだけ入る。
+   * （元のチャンネル。職員が元のチャンネルへ移るために添える。【仮置き】設計の項目に無い。web/仮置き値.md）は、読む人がいま元のメッセージを読めるときだけ入る。
    * 元が取り消されていれば quote_deleted が真で、quote_excerpt は入らない（server/api_chat_quote.go の quoteOf）。
    * quote_contact_date は連絡帳の引用の日付
    */
