@@ -57,7 +57,7 @@ describe('メールアドレスの重複は、職員のログインIDも新規�
     const code = await api.issueOneInvitationCode(admin, 'C008', 30);
     await expect(api.signUpGuardian({
       code, email: 'NISHIDA@hoiku.example.jp', password: 'signup-5678', guardian_name: '検査 太郎', relationship: '母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     })).rejects.toThrow('このメールアドレスは既に登録されています。');
   });
 });

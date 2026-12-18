@@ -102,7 +102,7 @@ func TestGuardianJoinsExistingRoomAfterRegistration(t *testing.T) {
 	}
 	var roomID int64
 	a.db.QueryRow(`SELECT chat_room_id FROM m_chat_room WHERE child_id = 'C901'`).Scan(&roomID)
-	signup, _ := json.Marshal(signUpRequest{Code: "ROOM-901", Email: "room901@example.jp", Password: "Momo2026!abc", GuardianName: "試験 保護者", Relationship: "母", TermsAgreed: true, TermsVersion: a.currentTermsVersion})
+	signup, _ := json.Marshal(signUpRequest{Code: "ROOM-901", Email: "room901@example.jp", Password: "Momo2026!abc", GuardianName: "試験 保護者", Relationship: "母", TermsAgreed: true, TermsVersion: a.currentTermsVersion, PhoneNumber1: "090-0000-0000"})
 	req := httptest.NewRequest("POST", "/api/signup", strings.NewReader(string(signup)))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()

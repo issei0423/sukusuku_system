@@ -880,6 +880,7 @@ summary { min-height: var(--tap-min); padding: 10px 0; cursor: pointer; }
 .step .step-title { font-size: 1rem; line-height: 1.5; font-weight: 600; margin-bottom: var(--sp-3); }
 
 .terms-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--c-border-weak); border-radius: var(--radius-card); padding: var(--sp-3) var(--sp-4); background: var(--c-surface-sub); white-space: pre-wrap; }
+.terms-heading { font-size: 1rem; margin: 0 0 6px; }
 /* 「本文へ移動」は外枠の一部。地と字は外枠の色（DADS の白と blue-1000。指したときは blue-900、押したときは orange-800）、行間は外枠を固定する前の本文と同じ 1.7（見直し m7b-03） */
 .skip-link { position: absolute; left: 8px; top: -100px; z-index: 100; background: var(--chrome-surface); color: var(--chrome-link); padding: 8px 16px; line-height: 1.7; }
 @media (hover: hover) {

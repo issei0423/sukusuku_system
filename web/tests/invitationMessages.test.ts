@@ -79,7 +79,7 @@ describe('招待コードの誤りの文言は、どの経路でも同じ4つ（
       ['新規登録のコードの確認', api.verifyInvitationCode(c.code)],
       ['新規登録の送信', api.signUpGuardian({
         code: c.code, email: 'invitation.message@example.jp', password: 'invite-pass-5678',
-        guardian_name: '検査 太郎', relationship: '母', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+        guardian_name: '検査 太郎', relationship: '母', terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
       })],
       ['お子さまの追加のコードの確認', api.verifyInvitationCode(c.code, taroGuardian)],
       ['お子さまの追加', api.addChild(taroGuardian, c.code, '母')],

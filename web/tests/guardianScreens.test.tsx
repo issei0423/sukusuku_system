@@ -49,6 +49,8 @@ async function verifyAndAgree(code: string) {
   fireEvent.click(screen.getByRole('button', { name: 'コードを確認する' }));
   await screen.findByText(/招待コードを確認しました/);
   fireEvent.click(screen.getByRole('checkbox', { name: '利用規約に同意します' }));
+  // 利用規約とプライバシーポリシーの両方に同意しないと登録できない（画面詳細図 2-3 項目13）
+  fireEvent.click(screen.getByRole('checkbox', { name: 'プライバシーポリシーに同意します' }));
 }
 
 /** アカウント情報を埋める。続柄は初期値が未選択なので、ここで選ぶ（relationship に空を渡すと選ばない） */
@@ -58,6 +60,8 @@ function fillAccount(email: string, relationship = '父') {
   fireEvent.change(screen.getByRole('textbox', { name: 'メールアドレス' }), { target: { value: email } });
   fireEvent.change(screen.getByLabelText('パスワード', { selector: 'input' }), { target: { value: 'nakamura-5678' } });
   fireEvent.change(screen.getByLabelText('パスワード（確認）'), { target: { value: 'nakamura-5678' } });
+  // 緊急連絡先（連絡先1は必須。画面詳細図 2-3 項目14）
+  fireEvent.change(screen.getByLabelText(/連絡先1/), { target: { value: '090-1234-5678' } });
 }
 
 describe('新規登録画面：規約への同意を送る（#170 の 1）', () => {
@@ -90,12 +94,17 @@ describe('新規登録画面：規約への同意を送る（#170 の 1）', () 
       new Error('利用規約が改定されました。改定後の利用規約をお読みいただき、あらためて同意してください。'));
     vi.spyOn(api, 'currentTerms').mockResolvedValue({
       terms_id: 99, terms_version: '9.9', document_type: '1', body: '改定後の規約の本文', published_on: today(),
+      documents: [
+        { document_type: '1', terms_version: '9.9', body: '改定後の規約の本文', published_on: today() },
+        { document_type: '2', terms_version: '9.9', body: '改定後のプライバシーポリシーの本文', published_on: today() },
+      ],
     } as Awaited<ReturnType<typeof api.currentTerms>>);
     fireEvent.click(screen.getByRole('button', { name: '登録する' }));
 
     await screen.findByText(/利用規約が改定されました/);
     await screen.findByText('改定後の規約の本文');
     expect((screen.getByRole('checkbox', { name: '利用規約に同意します' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: 'プライバシーポリシーに同意します' }) as HTMLInputElement).checked).toBe(false);
     // 同意をやり直すまで、アカウント情報は操作できない
     expect(screen.getByRole('button', { name: /登録する/ }).matches(':disabled')).toBe(true);
   });
@@ -261,7 +270,7 @@ describe('保護者のメニュー：詳細設計書「保護者のメニュー�
   }
   const names = (menu: HTMLElement) => Array.from(menu.querySelectorAll('a, button')).map((e) => (e.textContent ?? '').trim());
 
-  it('園児が1人なら、ホーム・連絡帳・成長の記録・チャット・お知らせ・お子さまの追加・パスワードの変更・利用規約・ログアウトを並びどおりに出す', async () => {
+  it('園児が1人なら、ホーム・連絡帳・成長の記録・チャット・お知らせ・お子さまの追加・連絡先の変更・パスワードの変更・利用規約・ログアウトを並びどおりに出す', async () => {
     const menu = await openMenu();
     const hrefOf = (name: string) => within(menu).getByRole('link', { name }).getAttribute('href');
     await waitFor(() => expect(hrefOf('連絡帳')).toBe('/guardian/contact/C001'));
@@ -269,12 +278,12 @@ describe('保護者のメニュー：詳細設計書「保護者のメニュー�
     expect(hrefOf('成長の記録')).toBe('/guardian/growth/C001');
     expect(hrefOf('チャット・お知らせ')).toBe('/guardian/chat');
     const list = names(menu);
-    const order = ['ホーム', '連絡帳', '成長の記録', 'チャット・お知らせ', 'お子さまの追加', 'パスワードの変更', '利用規約', 'ログアウト']
+    const order = ['ホーム', '連絡帳', '成長の記録', 'チャット・お知らせ', 'お子さまの追加', '連絡先の変更', 'パスワードの変更', '利用規約', 'ログアウト']
       .map((n) => list.findIndex((t) => t.includes(n)));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // 経路がまだ無い第2段の「連絡先の変更」と、【要決定】の「通知の設定」は置かない。管理の導線も無い
-    expect(list.some((t) => t.includes('連絡先の変更') || t.includes('通知の設定'))).toBe(false);
+    // 「連絡先の変更」は表では「常に」置く項目（GitHub Issue #454）。【要決定】の「通知の設定」は置かない。管理の導線も無い
+    expect(list.some((t) => t.includes('通知の設定'))).toBe(false);
     expect(list.some((t) => /園児一覧|職員アカウント|操作ログ/.test(t))).toBe(false);
   });
 

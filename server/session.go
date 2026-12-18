@@ -366,10 +366,12 @@ func (a *app) loadSessionUser(accountID int64) (*SessionUser, error) {
 		termsVer  sql.NullString
 		staffName sql.NullString
 		guardName sql.NullString
+		phone1    sql.NullString
+		phone2    sql.NullString
 	)
 	err := a.db.QueryRow(`
 		SELECT a.account_id, a.email, a.role, a.status, a.is_temp_password, a.terms_version,
-		       s.staff_id, s.staff_name, g.guardian_id, g.guardian_name,
+		       s.staff_id, s.staff_name, g.guardian_id, g.guardian_name, g.phone_number1, g.phone_number2,
 		       c.class_id, c.class_name
 		  FROM m_account a
 		  LEFT JOIN m_staff    s ON s.account_id = a.account_id
@@ -378,7 +380,7 @@ func (a *app) loadSessionUser(accountID int64) (*SessionUser, error) {
 		  LEFT JOIN m_class    c ON c.class_id = cs.class_id AND c.fiscal_year = ?
 		 WHERE a.account_id = ?`, fiscalYear, accountID).
 		Scan(&u.AccountID, &u.Email, &u.Role, &u.status, &u.IsTempPassword, &termsVer,
-			&staffID, &staffName, &guardID, &guardName, &classID, &className)
+			&staffID, &staffName, &guardID, &guardName, &phone1, &phone2, &classID, &className)
 	if err != nil {
 		return nil, err
 	}
@@ -396,6 +398,12 @@ func (a *app) loadSessionUser(accountID int64) (*SessionUser, error) {
 		u.DisplayName = u.Email
 	}
 	u.TermsAgreed = termsVer.Valid && termsVer.String == a.currentTermsVersion
+	if guardID.Valid {
+		// 保護者のときだけ。連絡先1が空のままの保護者（移しで空の行が残った家庭）には、空の文字を返す（連絡先の変更で入れてもらう）
+		p1 := phone1.String
+		u.PhoneNumber1 = &p1
+		u.PhoneNumber2 = nullStr(phone2)
+	}
 	return &u, nil
 }
 
