@@ -25,6 +25,12 @@
   border-top: 1px solid var(--c-border-weak);
   border-bottom: 1px solid var(--c-border-weak);
 }
+/*
+ * 送ったあとの結果の表示（画面の下端に重ねて出す）が出ている間は、入力欄の下の「送信」を覆わないよう、3つの領域を
+ * 表示が覆うぶん（--toast-cover。ToastHost が測る）だけ低くする。続けて送るときに「送信」を押せなくなるため（受け入れテスト 03-027）。
+ * 表示が消えれば元の高さに戻る
+ */
+.staff-body:has(> .toast) .chat3 { height: calc(100vh - var(--header-h) - var(--main-pad) * 2 - 72px - var(--toast-cover, 0px)); }
 .chat-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .chat-pane + .chat-pane { border-left: 1px solid var(--c-border-weak); }
 /* 領域の題：地は付けず、下に罫線。3つの領域で高さをそろえ、罫線が横に通るようにする */
@@ -114,6 +120,11 @@
 }
 .msg.mine { text-align: right; }
 .msg.mine .bubble { background: var(--c-primary-soft); border-radius: 16px 16px 4px 16px; }
+.msg .read-button { margin: 0; padding: 0; border: 0; background: transparent; color: var(--c-link); font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; min-height: var(--tap-min); text-align: left; }
+.unread-family-list, .unread-guardians { list-style: none; margin: 0; padding: 0; }
+.unread-family { padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border-weak); }
+.unread-guardians { margin-top: var(--sp-1); padding-left: var(--sp-3); }
+.unread-phone { white-space: nowrap; }
 .msg .read { margin-top: var(--sp-1); font-size: var(--fs-small); color: var(--c-text-weak); font-variant-numeric: tabular-nums; }
 /* 取り消したメッセージ。日本語の斜体は読みにくいため、色と点線の枠で示す */
 .msg .bubble.retracted { color: var(--c-text-weak); font-style: normal; background: transparent; border-style: dashed; border-color: var(--c-border); }

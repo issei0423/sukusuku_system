@@ -18,6 +18,7 @@ import { SessionProvider } from '../src/session';
 import { api } from '../src/api/client';
 import * as db from '../src/api/mockDb';
 import { useFollowLatest } from '../src/hooks';
+import { clearNotice } from '../src/components/feedback';
 import { formatMD } from '../src/api/util';
 import type { SessionUser } from '../src/api/types';
 
@@ -47,7 +48,8 @@ async function settled() {
   }, { timeout: 3000 });
 }
 
-afterEach(cleanup);
+// 結果の表示（notify。送ったあとの「取り消す」を添える）は部品の外に持つので、前のテストの表示を残さない
+afterEach(() => { cleanup(); clearNotice(); });
 
 const composer = () => screen.getByPlaceholderText('メッセージを入力') as HTMLTextAreaElement;
 const channel = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('button.channel'))
@@ -94,14 +96,14 @@ describe('書きかけの本文は、書いていたチャンネルにだけ結�
     try {
       open('/guardian/chat', murata);
       await settled();
-      // きょうだいで2つ以上あるときは、どの子のものか分かるよう園児名を添える
-      const rooms = () => screen.getAllByText(/^担任の先生とのやりとり（.+）$/);
+      // 個人チャットは、きょうだいで2つ以上あるときも、どの子のものか分かるよう園児名を添える（「〇〇の園とのやりとり」）
+      const rooms = () => screen.getAllByText(/^.+の園とのやりとり$/);
       await waitFor(() => expect(rooms()).toHaveLength(2));
       fireEvent.click(rooms()[1].closest('button')!);
       const input = await screen.findByRole('textbox', { name: 'メッセージを入力' }) as HTMLInputElement;
       fireEvent.change(input, { target: { value: '美咲の熱のことです' } });
       fireEvent.click(screen.getByRole('button', { name: 'もどる' }));
-      fireEvent.click((await screen.findAllByText(/^担任の先生とのやりとり（.+）$/))[0].closest('button')!);
+      fireEvent.click((await screen.findAllByText(/^.+の園とのやりとり$/))[0].closest('button')!);
       const other = await screen.findByRole('textbox', { name: 'メッセージを入力' }) as HTMLInputElement;
       expect(other.value).toBe('');
     } finally {
@@ -213,7 +215,7 @@ describe('取消は確かめてから行い、できなかったときは知ら�
     const sent = await api.send(murata, 8, 'G1 明日はお休みします');
     open('/guardian/chat', murata);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('村田 美咲の園とのやりとり').closest('button')!);
     openMenu(await findRow('G1 明日はお休みします'));
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     await screen.findByRole('dialog');
@@ -279,7 +281,7 @@ describe('操作の一覧を閉じたら、開いた吹き出しへ戻る（GitH
     await api.send(teacher, 8, 'F2 フォーカスの確かめ（保護者）');
     open('/guardian/chat', murata);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('村田 美咲の園とのやりとり').closest('button')!);
     const row = await findRow('F2 フォーカスの確かめ（保護者）');
     openMenu(row);
     fireEvent.click(screen.getByRole('button', { name: '了解' }));
@@ -305,7 +307,7 @@ describe('保護者：Safari で一覧のボタンを押しても、一覧が先
     const sent = await api.send(murata, 8, 'S1 Safari の確かめ');
     open('/guardian/chat', murata);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('村田 美咲の園とのやりとり').closest('button')!);
     const row = await findRow('S1 Safari の確かめ');
 
     openMenu(row);
@@ -336,7 +338,7 @@ describe('保護者：Safari で一覧のボタンを押しても、一覧が先
     await api.send(murata, 8, 'S2 指を離したとき');
     open('/guardian/chat', murata);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('村田 美咲の園とのやりとり').closest('button')!);
     const row = await findRow('S2 指を離したとき');
     openMenu(row);
     await waitFor(() => expect(menu()).toBeTruthy());
@@ -350,7 +352,7 @@ describe('保護者：Safari で一覧のボタンを押しても、一覧が先
     await api.send(murata, 8, 'S3 外へ移ったとき');
     open('/guardian/chat', murata);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('村田 美咲の園とのやりとり').closest('button')!);
     openMenu(await findRow('S3 外へ移ったとき'));
     await waitFor(() => expect(menu()).toBeTruthy());
     act(() => screen.getByRole('textbox', { name: 'メッセージを入力' }).focus());
@@ -367,7 +369,7 @@ describe('取り消されたメッセージの表示（GitHub Issue #171 の 6�
 
     open('/guardian/chat', murata);
     await settled();
-    fireEvent.click(screen.getByText('担任の先生とのやりとり').closest('button')!);
+    fireEvent.click(screen.getByText('村田 美咲の園とのやりとり').closest('button')!);
     await waitFor(() => expect(document.querySelectorAll('.bubble.retracted').length).toBeGreaterThan(1));
     const rows = Array.from(document.querySelectorAll('.bubble.retracted')).map((b) => b.closest('.msg')!);
     const date = formatMD(byMe.sent_at.slice(0, 10));

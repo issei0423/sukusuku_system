@@ -20,6 +20,7 @@ import { SessionProvider } from '../src/session';
 import { api } from '../src/api/client';
 import * as db from '../src/api/mockDb';
 import { today } from '../src/api/util';
+import { clearNotice } from '../src/components/feedback';
 import type { SessionUser } from '../src/api/types';
 import type { ContactHomeInput } from '../src/api/shapes';
 
@@ -51,6 +52,8 @@ function open(path: string, user: SessionUser) {
 const startedAt = Date.now();
 afterEach(() => {
   cleanup();
+  // 結果の表示（notify）は部品の外に持つ。前のテストで職員が送った結果の表示を、次のテストへ残さない
+  clearNotice();
   vi.setSystemTime(startedAt);
 });
 
@@ -66,7 +69,7 @@ async function startNap() {
 describe('① チャット画面：相手から届いたメッセージだけを role="log" で読む', () => {
   it('保護者：園から届いたものを足し、開いたときに並んでいたもの・自分が送ったものは足さない', async () => {
     open('/guardian/chat', guardian);
-    fireEvent.click(await screen.findByText('担任の先生とのやりとり', undefined, { timeout: 3000 }));
+    fireEvent.click(await screen.findByText('西田 太郎の園とのやりとり', undefined, { timeout: 3000 }));
     await screen.findByRole('textbox', { name: 'メッセージを入力' }, { timeout: 3000 });
     // 開いたときに並んでいたメッセージは読まない
     await waitFor(() => expect(document.querySelectorAll('.msg').length).toBeGreaterThan(0), { timeout: 3000 });

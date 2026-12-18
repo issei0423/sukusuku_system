@@ -118,7 +118,7 @@ describe('保護者の閲覧のみの場：案内と「この連絡について�
     // 前のテストで、園全体の ID 1 を引用した「受入テスト アレルギーの対応は？」がある。元を取り消す
     await api.retract(admin, 1);
     open('/guardian/chat', nishida);
-    fireEvent.click(await roomButton('担任の先生とのやりとり'));
+    fireEvent.click(await roomButton('西田 太郎の園とのやりとり'));
     const row = await findRow('受入テスト アレルギーの対応は？');
     await waitFor(() => expect(row.querySelector('.quote-chip')?.textContent).toBe('取り消されたメッセージ'));
     expect(row.textContent).not.toContain('9月の献立表');

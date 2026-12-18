@@ -10,7 +10,7 @@
  * 分けても表示項目は増えず、画面数と図の分量だけが増えるため。
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAsync, useFollowLatest, AUTO_REFRESH_MS } from '../../hooks';
 import { onLive, onRoom } from '../../live';
 import { useSession } from '../../session';
@@ -26,15 +26,24 @@ import type { ChatMessage } from '../../api/types';
 import type { AskRoom } from '../../api/shapes';
 import { useUnsavedInput } from '../../unsavedInput';
 import IncomingLog from './IncomingLog';
-import QuoteChip, { QUOTE_RETRACTED_TEXT } from './QuoteChip';
+import QuoteChip, { QUOTE_RETRACTED_TEXT, contactQuoteText } from './QuoteChip';
 import ChildPickerDialog from './ChildPickerDialog';
 import ConfirmedLabel from './ConfirmedLabel';
 import { useIncomingMessages } from './useIncomingMessages';
 import { focusAfter, focusedNow } from '../../focusAfter';
 import { ForwardIcon, BackIcon, SendIcon, UndoIcon } from '../../components/icons';
 
+/** 入力欄の上に付けている引用。閲覧のみの場のお知らせ（冒頭を添える）か、連絡帳の日付 */
+type Quote = { kind: 'message'; messageId: number; excerpt: string } | { kind: 'contact'; date: string };
+
+function quoteChipProps(q: Quote): { label?: string; text: string | null } {
+  return q.kind === 'contact' ? { label: contactQuoteText(q.date), text: null } : { text: q.excerpt };
+}
+
 export default function GuardianChatScreen() {
   const { user } = useSession();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   /*
    * 連絡先の一覧（未読の件数）とメッセージは、開いたままでも読み直す。
    * 園からの返信・リアクションが、すぐに表れるようにするため。知らせ（live.ts）を受けて読み直し、
@@ -44,7 +53,6 @@ export default function GuardianChatScreen() {
   const rooms = useAsync(() => api.rooms(user!), [user?.account_id],
     { refreshMs: AUTO_REFRESH_MS, live: onLive('chat') });
   const [roomId, setRoomId] = useState<number | null>(null);
-  const personalCount = rooms.data?.filter((x) => x.room.room_type === '4').length ?? 0;
   /*
    * 書きかけの本文は、チャンネルごとに持つ。きょうだいが在籍する保護者には個人チャットが園児の数だけ並ぶ
    * （基本設計書「チャット」(5-5)）。画面全体で1つだけ持つと、ある子のことを書きかけたまま別の子の
@@ -59,7 +67,7 @@ export default function GuardianChatScreen() {
    * 「この連絡について園にたずねる」で付けた引用（入力欄の上に出す）。書きかけの本文と同じく、送り先の個人チャットごとに持つ
    * （詳細設計書「チャット画面（職員・保護者）」(2-9 (7))）。送ると外れ、「引用を外す」でも外せる
    */
-  const [quotes, setQuotes] = useState<Record<number, { messageId: number; excerpt: string }>>({});
+  const [quotes, setQuotes] = useState<Record<number, Quote>>({});
   // きょうだいがいて、どの子のチャットで聞くかを選んでいるお知らせと選択肢
   const [picking, setPicking] = useState<{ message: ChatMessage; rooms: AskRoom[] } | null>(null);
   // 個人チャットへ切り替えた直後に、入力欄へフォーカスを移す（押したボタンが消えるため。WCAG 2.4.3）
@@ -154,6 +162,36 @@ export default function GuardianChatScreen() {
   }, [menuId, atCursor]);
 
   useEffect(() => { setMenuId(null); setError(null); }, [roomId]);
+  /*
+   * 連絡帳画面の「この日の連絡帳について園にたずねる」から開いたとき（/guardian/chat?room=…&quote_date=…）。
+   * その個人チャットを開き、入力欄の上に連絡帳の引用を添える。読んだら quote_date を消す（再読み込みで二重に付かないように）。
+   * room は残す（再読み込みしても、その個人チャットが開いたままになる）。一覧へ戻ったら room も消す
+   * （詳細設計書「チャット画面（職員・保護者）」(2-9 (7))）
+   */
+  const openedFromQuery = useRef(false);
+  useEffect(() => {
+    if (openedFromQuery.current || !rooms.data) return;
+    const wanted = Number(params.get('room'));
+    if (!wanted) return;
+    openedFromQuery.current = true;
+    const date = params.get('quote_date');
+    const view = rooms.data.find((r) => r.room.chat_room_id === wanted && r.room.room_type === '4');
+    if (view) {
+      setRoomId(wanted);
+      if (view.canPost && date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        setQuotes((q) => ({ ...q, [wanted]: { kind: 'contact', date } }));
+        setFocusComposer(true);
+      }
+      setParams({ room: String(wanted) }, { replace: true });
+    } else {
+      setParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rooms.data]);
+  useEffect(() => {
+    if (roomId === null && openedFromQuery.current && params.has('room')) setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
   useEffect(() => {
     if (!focusComposer || !input.current) return;
     input.current.focus();
@@ -183,7 +221,8 @@ export default function GuardianChatScreen() {
     const quote = quotes[target];
     setError(null);
     try {
-      await api.send(user!, target, body, undefined, quote ? { quote_message_id: quote.messageId } : undefined);
+      await api.send(user!, target, body, undefined,
+        quote ? (quote.kind === 'contact' ? { quote_contact_date: quote.date } : { quote_message_id: quote.messageId }) : undefined);
       setDrafts((d) => (d[target] === body ? { ...d, [target]: '' } : d));
       // 送ったら引用は入力欄から外れる（送ったメッセージの上に出る）
       if (quote) setQuotes((q) => { const { [target]: _sent, ...rest } = q; return rest; });
@@ -254,7 +293,7 @@ export default function GuardianChatScreen() {
   };
   const openAsk = (to: AskRoom, message: ChatMessage) => {
     setPicking(null);
-    setQuotes((q) => ({ ...q, [to.chat_room_id]: { messageId: message.chat_message_id, excerpt: [...message.body].slice(0, 40).join('') } }));
+    setQuotes((q) => ({ ...q, [to.chat_room_id]: { kind: 'message', messageId: message.chat_message_id, excerpt: [...message.body].slice(0, 40).join('') } }));
     setRoomId(to.chat_room_id);
     setFocusComposer(true);
   };
@@ -288,7 +327,7 @@ export default function GuardianChatScreen() {
           {rooms.data?.map((r) => (
             <button key={r.room.chat_room_id} className="guardian-room-link"
               onClick={() => setRoomId(r.room.chat_room_id)}>
-              <span>{labelFor(r.room.room_type, r.room.room_name, personalCount)}</span>
+              <span>{labelFor(r.room.room_type, r.room.room_name)}</span>
               <span className="guardian-room-trailing">
                 {/* 何の数かを字で書く。読み上げも同じ「未読 n」（見直し m7b-13） */}
                 {r.unread > 0 && <span className="chat-unread">未読 {r.unread}</span>}
@@ -319,7 +358,7 @@ export default function GuardianChatScreen() {
     <div className="guardian-chat-thread">
       <div className="page-head guardian-thread-heading">
         <button className="btn-quiet btn-sm" onClick={() => setRoomId(null)}><BackIcon />もどる</button>
-        <h1>{labelFor(current.room.room_type, current.room.room_name, personalCount)}</h1>
+        <h1>{labelFor(current.room.room_type, current.room.room_name)}</h1>
       </div>
 
       <div className="guardian-message-list" ref={listRef}>
@@ -367,6 +406,11 @@ export default function GuardianChatScreen() {
               {/* 引用（園にたずねる）。元が取り消されていれば「取り消されたメッセージ」。送った時点で決まり、変えない */}
               {m.quote_message_id != null && (
                 <QuoteChip text={m.quote_deleted ? QUOTE_RETRACTED_TEXT : m.quote_excerpt ?? 'お知らせ'} />
+              )}
+              {/* 連絡帳の引用（「10月17日の連絡帳について」）。押すと連絡帳画面のその日へ（詳細設計書「チャット画面（職員・保護者）」(2-9 (6))） */}
+              {m.quote_contact_date != null && (
+                <QuoteChip label={contactQuoteText(m.quote_contact_date)} text={null}
+                  onOpen={current.room.child_id ? () => navigate(`/guardian/contact/${current.room.child_id}?date=${m.quote_contact_date}`) : undefined} />
               )}
               {/* 編集中は本文の入力欄を普通に触れるよう、長押しを受け付けない */}
               <div className={`bubble${editing ? '' : ' pressable'}`} data-message-bubble={m.chat_message_id}
@@ -459,7 +503,7 @@ export default function GuardianChatScreen() {
           <>
             {/* 「この連絡について園にたずねる」で付けた引用。送ると外れる */}
             {quotes[current.room.chat_room_id] && (
-              <QuoteChip text={quotes[current.room.chat_room_id].excerpt}
+              <QuoteChip {...quoteChipProps(quotes[current.room.chat_room_id])}
                 onRemove={() => {
                   setQuotes((q) => { const { [current.room.chat_room_id]: _removed, ...rest } = q; return rest; });
                   setFocusComposer(true);
@@ -528,14 +572,15 @@ function focusLeftMenu(menu: HTMLElement, to: EventTarget | null, messageId: num
 }
 
 /**
- * 連絡先の名前。個人チャット（園児ごと）は「担任の先生とのやりとり」とし、きょうだいで2つ以上あるときだけ、
- * どの子のものか分かるよう園児名を添える（チャンネル名「〇〇の保護者」の〇〇。画面の下のタブ「チャット」から開く一覧）
+ * 連絡先の名前。個人チャット（園児ごと）は、園児が1人でもきょうだいがいても「〇〇（園児名）の園とのやりとり」とする
+ * （詳細設計書「チャット画面（職員・保護者）」(2-9 (6))「いまの『担任の先生とのやりとり』を改める。きょうだいの取り違えを防ぐ」、
+ * 図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目1）。DB の部屋名は「〇〇の保護者」のまま、画面が組み立てる
  */
-function labelFor(type: string, name: string, personalCount: number): string {
+function labelFor(type: string, name: string): string {
   if (type === '1') return '園からのお知らせ';
   if (type === '4') {
     const child = name.replace(/の保護者$/, '');
-    return personalCount > 1 && child ? `担任の先生とのやりとり（${child}）` : '担任の先生とのやりとり';
+    return child ? `${child}の園とのやりとり` : '園とのやりとり';
   }
   return name;
 }

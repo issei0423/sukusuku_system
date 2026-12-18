@@ -48,6 +48,12 @@ type ChatRoomView struct {
 	 * モック（web/src/api/mock.ts の chatApi.rooms）も同じ形で返す
 	 */
 	AskRooms []AskRoom `json:"ask_rooms,omitempty"`
+	/*
+	 * 宛先の表示の材料。職員の応答の、保護者が参加するチャンネル（個人チャット・クラスグループ・園チャット）にだけ返す
+	 * （詳細設計書「チャット」(4-14 (1))、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目25）。
+	 * 形は api_chat_recipient.go。モック（web/src/api/mock.ts の chatApi.rooms）も同じ形で返す
+	 */
+	Recipient any `json:"recipient,omitempty"`
 }
 
 // AskRoom は、「この連絡について園にたずねる」で開ける個人チャット（園児単位）
@@ -150,6 +156,10 @@ func (a *app) handleChatRooms(w http.ResponseWriter, r *http.Request) {
 		a.db.QueryRow(`SELECT COUNT(*) FROM t_chat_member m JOIN m_account ac ON ac.account_id = m.account_id
 			WHERE m.chat_room_id = ? AND m.left_at IS NULL AND ac.role = '3'`,
 			views[i].Room.ChatRoomID).Scan(&views[i].GuardianRegisteredCount)
+		// 職員には、保護者が参加するチャンネルの宛先を添える（recipient）。外れたチャンネルへは送れないので添えない
+		if u.isStaff() && !views[i].Left {
+			views[i].Recipient = a.chatRecipientOf(views[i].Room, childIDs[i])
+		}
 		// 保護者には、閲覧のみの場から「園にたずねる」で開ける個人チャットを添える（ask_rooms）
 		if u.isGuardian() && !views[i].Left {
 			views[i].AskRooms = a.askRoomsOf(u, views[i].Room.RoomType, views[i].Room.ClassID)
@@ -394,11 +404,17 @@ type ChatMessage struct {
 	 * 元が取り消されていれば QuoteDeleted が真で、QuoteExcerpt は入れない（詳細設計書「チャット」(4-14 (2))。api_chat_quote.go）
 	 */
 	QuoteContactDate *string `json:"quote_contact_date"`
-	QuoteMessageID   *int64  `json:"quote_message_id"`
-	QuoteExcerpt     *string `json:"quote_excerpt,omitempty"`
-	QuoteRoomName    *string `json:"quote_room_name,omitempty"`
-	QuoteRoomID      *int64  `json:"quote_room_id,omitempty"`
-	QuoteDeleted     bool    `json:"quote_deleted"`
+	/*
+	 * 職員の応答だけ。連絡帳の引用から、その園児の連絡帳（園児）画面へ移れるか（contactAccess の Read）。
+	 * 設計は、その園児の連絡帳を読めない職員には押せない形で出すと定める（詳細設計書「チャット画面」(2-9 (4))）。
+	 * 【仮置き】この項目は設計の項目に無い（web/仮置き値.md）
+	 */
+	QuoteContactReadable *bool   `json:"quote_contact_readable,omitempty"`
+	QuoteMessageID       *int64  `json:"quote_message_id"`
+	QuoteExcerpt         *string `json:"quote_excerpt,omitempty"`
+	QuoteRoomName        *string `json:"quote_room_name,omitempty"`
+	QuoteRoomID          *int64  `json:"quote_room_id,omitempty"`
+	QuoteDeleted         bool    `json:"quote_deleted"`
 	// リアクションの集計。種別ごとの人数と、自分が付けているか
 	Reactions []reactionSummary `json:"reactions"`
 }
@@ -539,6 +555,10 @@ func (a *app) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range out {
 		out[i].SenderName = a.accountName(out[i].SenderAccountID)
+		if u.isStaff() && out[i].QuoteContactDate != nil && scope.roomType == "4" {
+			can := a.contactAccess(u, scope.childID).Read
+			out[i].QuoteContactReadable = &can
+		}
 		// 引用したお知らせの冒頭などは、読む人がいま元を読めるときだけ添える
 		if out[i].QuoteMessageID != nil {
 			q := a.quoteOf(u, *out[i].QuoteMessageID)
@@ -782,6 +802,8 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		AcknowledgedNames []string `json:"acknowledged_names"`
 		// 園にたずねる（閲覧のみの場から）の引用。保護者が個人チャットへ送るときだけ（詳細設計書「チャット」(4-14 (3))）
 		QuoteMessageID *int64 `json:"quote_message_id"`
+		// 園にたずねる（連絡帳から）の引用。日付（YYYY-MM-DD）。園児はルームの園児
+		QuoteContactDate *string `json:"quote_contact_date"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -809,13 +831,28 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	// 引用は、保護者が個人チャットへ送るときだけ（画面の不具合でしか起きない誤りは、読み取れない要求として返す）。
 	// 引用先は、送る保護者がいま読める園チャット・クラスグループのお知らせで、送り先がそのチャンネルの ask_rooms に入っていること
 	// （詳細設計書「チャット」(4-14 (3))）
-	if req.QuoteMessageID != nil {
-		if !u.isGuardian() || roomType != "4" {
+	if req.QuoteMessageID != nil || req.QuoteContactDate != nil {
+		// 2つの引用を同時に付けない
+		if !u.isGuardian() || roomType != "4" || (req.QuoteMessageID != nil && req.QuoteContactDate != nil) {
 			writeErr(w, http.StatusBadRequest, msgBadRequest)
 			return
 		}
+	}
+	if req.QuoteMessageID != nil {
 		if msg := a.quoteMessageError(u, roomID, *req.QuoteMessageID); msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
+			return
+		}
+	}
+	// 連絡帳の引用は、日付の形で、サーバの今日まで。そのルームの園児の連絡帳に書ける（紐づけが有効な）保護者だけ
+	// （詳細設計書「チャット」(4-14 (3))）。連絡帳のその日のページが空でも引用は付けられる
+	if req.QuoteContactDate != nil {
+		if !isISODate(*req.QuoteContactDate) || *req.QuoteContactDate > today() {
+			writeErr(w, http.StatusBadRequest, msgContactBadDate)
+			return
+		}
+		if !a.contactAccess(u, childID).Write {
+			writeForbidden(w, "このチャンネルへは投稿できません")
 			return
 		}
 	}
@@ -842,8 +879,8 @@ func (a *app) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res, err := tx.Exec(`INSERT INTO t_chat_message
-		(chat_room_id, sender_account_id, body, source_type, sent_at, is_deleted, quote_message_id)
-		VALUES (?, ?, ?, '1', ?, 0, ?)`, roomID, u.AccountID, req.Body, now(), req.QuoteMessageID)
+		(chat_room_id, sender_account_id, body, source_type, sent_at, is_deleted, quote_message_id, quote_contact_date)
+		VALUES (?, ?, ?, '1', ?, 0, ?, ?)`, roomID, u.AccountID, req.Body, now(), req.QuoteMessageID, req.QuoteContactDate)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "送信に失敗しました")
 		return

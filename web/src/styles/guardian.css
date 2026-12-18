@@ -159,6 +159,36 @@ html:has(.guardian-shell), body:has(.guardian-shell) { background: var(--paper);
 
 .guardian-shell .guardian-contact-note { margin: var(--sp-2) 0 0; max-width: 40em; }
 
+/*
+ * 入口の行（〇〇の園とのやりとり・チャット・お知らせの「開く」・園からの配布物を見る）。箱ではなく、罫線で区切ったリストの行。
+ * 件数は、行の右に補足の字（.guardian-link-note）で添える（何の数かを字で書く。赤の丸は使わない。見直し m7a-16）。
+ * 設計は、2026-11-26 に外していた入口を戻した（web/仮置き値.md「保護者ホームの並び」、Issue #454）。
+ * 見た目は外す前の行（M3 のリストの行：高さ 48px 以上・末尾に chevron_right）と同じ
+ */
+.guardian-panel-link {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  min-height: var(--control-h); padding: var(--sp-1) 0;
+  border-top: 1px solid var(--c-border-weak);
+  color: var(--c-text); text-decoration: none; font-weight: 400;
+}
+.guardian-panel-link > .icon { flex: none; color: var(--indigo); }
+@media (hover: hover) {
+  .guardian-panel-link:hover { background: var(--c-surface-sub); color: var(--c-text); text-decoration: underline; text-decoration-thickness: 1px; }
+}
+.guardian-panel-link:active { background: var(--c-surface-head); color: var(--c-text); }
+.guardian-shell .guardian-panel-link { border-top-color: var(--rule); }
+.guardian-shell .guardian-panel-link > span { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+/* 導線の行に添える字（「未読 n」）。補足の色の字で、行の名前のあとに置く。読み上げで行の名前と続かないよう、間に空白を入れる */
+.guardian-link-note { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-1); color: var(--c-text-sub); font-size: var(--fs-small); }
+.guardian-shell .guardian-link-note { margin-left: 0; text-align: right; }
+/* 区画の下の「チャット・お知らせ」。見出しの右に未読の字を置き、続く行は罫線で区切る */
+.guardian-shell .guardian-home-children + .guardian-chat-entry,
+.guardian-shell .contact-today-card + .guardian-chat-entry { margin-top: var(--sp-4); }
+.guardian-chat-entry { display: flex; flex-direction: column; border-bottom: 1px solid var(--rule); }
+.guardian-chat-entry-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.guardian-chat-entry-head h2 { margin: 0; font-size: 1.125rem; line-height: 1.5; }
+.guardian-shell .contact-today-links { margin-top: var(--sp-2); border-bottom: 1px solid var(--rule); align-self: start; width: 100%; }
+
 /* 下に固定した「家庭からを書く」：親指の届く下に止め、画面の塗りのボタンはこの1つだけ。幅いっぱい */
 .guardian-cta {
   position: sticky; bottom: 0; z-index: 2; margin-top: var(--sp-4); padding: var(--sp-3) 0;
