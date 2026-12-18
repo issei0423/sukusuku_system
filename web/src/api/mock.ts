@@ -26,7 +26,7 @@ import type {
   CalendarEvent, CalendarMonth, CalendarEventInput,
   ContactHomeRecord, ContactEventRecord, ContactClassRecord, ContactFacilityRecord, NapSleepRecord, NapExclusionRecord,
 } from './types';
-import type { ContactPhotoRecord, PhotoConsentLevel } from './types';
+import type { ContactPhotoRecord, PhotoConsentLevel, Guardian, GuardianChild } from './types';
 import type { ContactPhoto, SendPhotoInput, SendPhotoResult, PendingDiary } from './shapes';
 import { photoConsentMessage } from '../messages';
 import {
@@ -56,7 +56,7 @@ import type {
   DevDraftView, DevEntry, DevSaved, DevDelivery,
   ContactHome, ContactHomeInput, ContactPage, ContactMonth, ContactMonthDay, ContactClassView, ContactClassRow, ContactEvent, ContactClass, ContactFacility,
   NapSleep, NapExclusion, HomeState, GuardianToday, TodayItem, MealAmount,
-  GrowthRecord, GrowthMeasurement, GrowthEntry, ChatQuote, AskRoom,
+  GrowthRecord, GrowthMeasurement, GrowthEntry, ChatQuote, AskRoom, UnreadFamilies, UnreadFamily,
 } from './shapes';
 import { MSG, TEXT, MEAL_AMOUNT_TEXT, MEAL_KIND_TEXT, otherNamesMessage, otherNamesFamiliesNote, aiTextTooLong } from '../messages';
 import type {
@@ -1772,6 +1772,9 @@ export const chatApi = {
           ? guardianReadOf(m) : {}),
         // 引用したお知らせの冒頭などは、読む人がいま元を読めるときだけ添える（server/api_chat.go の handleChatMessages と同じ）
         ...(m.quote_message_id ? quoteOf(user, m.quote_message_id) : {}),
+        // 連絡帳の引用から、その園児の連絡帳（園児）画面へ移れるか。職員にだけ添える（server/api_chat.go の QuoteContactReadable）
+        ...(isStaff && m.quote_contact_date && roomType === '4'
+          ? { quote_contact_readable: contactAccess(user, db.chatRooms.find((r) => r.chat_room_id === roomId)?.child_id ?? '').read } : {}),
         reactions: reactionSummary(m.chat_message_id, user.account_id, isStaff ? roomId : undefined),
       })));
   },
@@ -1791,6 +1794,24 @@ export const chatApi = {
     // 外れた職員には、外れたあとの投稿は見えない。見つからないときと同じ応答にする
     if (hiddenAfterLeft(user, m)) return fail('メッセージが見つかりません');
     return ok(chatReadersOf(m, m.is_deleted ? m.deleted_at ?? undefined : undefined));
+  },
+
+  /**
+   * まだ読んでいない家庭（GET /api/chat/messages/{id}/unread-families。server/api_chat_unread.go の handleUnreadFamilies と同じ規則）。
+   * 職員で、そのチャンネルを読める人だけ。保護者が参加するチャンネルの、職員が送ったメッセージだけ。
+   * 一般には自クラスの園児の家庭だけを返し、ほかのクラスの家庭があるかは other_class で返す
+   */
+  async unreadFamilies(user: SessionUser, messageId: number): Promise<UnreadFamilies> {
+    if (user.role === '3') return fail('職員のみが行えます');
+    const m = db.chatMessages.find((x) => x.chat_message_id === messageId);
+    if (!m) return fail('メッセージが見つかりません');
+    const member = db.chatMembers.find((x) => x.chat_room_id === m.chat_room_id && x.account_id === user.account_id);
+    const roomType = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id)?.room_type ?? '';
+    const adminReads = !member && user.role === '1' && ADMIN_READ_ONLY_ROOM_TYPES.includes(roomType);
+    if (!member && !adminReads) return fail('このチャンネルを参照する権限がありません');
+    if (hiddenAfterLeft(user, m)) return fail('メッセージが見つかりません');
+    if (!['1', '2', '4'].includes(roomType) || findAccount(m.sender_account_id)?.role === '3') return fail(MSG.unreadFamiliesNotStaffMessage);
+    return ok(unreadFamiliesOf(user, m, m.is_deleted ? m.deleted_at ?? undefined : undefined));
   },
 
   /**
@@ -1891,9 +1912,18 @@ export const chatApi = {
     // 引用は、保護者が個人チャットへ送るときだけ。引用先は、送る保護者がいま読める園チャット・クラスグループのお知らせで、
     // 送り先がそのチャンネルの ask_rooms に入っていること（server/api_chat.go の handleSendMessage。詳細設計書「チャット」(4-14 (3))）
     if (quote) {
-      if (user.role !== '3' || view.room.room_type !== '4') return fail(MSG.badRequest);
-      const quoteError = quoteMessageError(user, roomId, quote.quote_message_id);
-      if (quoteError) return fail(quoteError);
+      // 2つの引用を同時に付けない
+      if (user.role !== '3' || view.room.room_type !== '4'
+        || (quote.quote_message_id !== undefined && quote.quote_contact_date !== undefined)) return fail(MSG.badRequest);
+      if (quote.quote_message_id !== undefined) {
+        const quoteError = quoteMessageError(user, roomId, quote.quote_message_id);
+        if (quoteError) return fail(quoteError);
+      }
+      // 連絡帳の引用は、日付の形で、今日まで。そのルームの園児の連絡帳に書ける（紐づけが有効な）保護者だけ（詳細設計書「チャット」(4-14 (3))）
+      if (quote.quote_contact_date !== undefined) {
+        if (!isISODate(quote.quote_contact_date) || quote.quote_contact_date > today()) return fail(MSG.contactBadDate);
+        if (!contactAccess(user, view.room.child_id ?? '').write) return fail('このチャンネルへは投稿できません');
+      }
     }
     // 保護者が参加するチャンネルへ職員が送るときは、他児の名前の注意を通す（server/api_chat.go の writeChatOtherNames。GitHub Issue #299）
     const names = chatOtherNames(user, view.room, body, acknowledgedNames);
@@ -1903,7 +1933,8 @@ export const chatApi = {
       chat_message_id: nextId(), chat_room_id: roomId, sender_account_id: user.account_id,
       body, source_type: '1', source_id: null, sent_at: now(),
       edited_at: null, is_deleted: false, deleted_at: null, deleted_account_id: null,
-      ...(quote ? { quote_message_id: quote.quote_message_id } : {}),
+      ...(quote?.quote_message_id !== undefined ? { quote_message_id: quote.quote_message_id } : {}),
+      ...(quote?.quote_contact_date !== undefined ? { quote_contact_date: quote.quote_contact_date } : {}),
     };
     db.chatMessages.push(msg);
     // 保護者から新しく受信した個人チャットは、自動で未対応へ戻す（要件定義書「チャットツール」(4-3)）
@@ -2351,6 +2382,55 @@ function chatReadersOf(m: ChatMessage, until?: string): { family_count: number; 
   const families = new Set<string>();
   read.forEach((id) => familiesOfGuardian(room.chat_room_id, id).forEach((f) => families.add(f.child_id)));
   return { family_count: families.size, guardian_count: read.length };
+}
+
+/**
+ * まだ読んでいない家庭（server/api_chat_unread.go の unreadFamiliesOf）。家庭は、そのメッセージをいま読める有効な保護者に紐づく園児ごと。
+ * その家庭の読める保護者の誰も既読の行を持たない家庭が「まだ読んでいない」。一般は自クラスの園児の家庭だけ（canSeeChild）。
+ * 並びはクラス、園児のよみの順。保護者は連絡順
+ */
+function unreadFamiliesOf(user: SessionUser, m: ChatMessage, until?: string): UnreadFamilies {
+  const members = readableGuardians(m);
+  const readSet = new Set(db.chatReads
+    .filter((r) => r.chat_message_id === m.chat_message_id && (until === undefined || r.read_at <= until))
+    .map((r) => r.account_id));
+  const byChild = new Map<string, { accounts: number[]; read: boolean }>();
+  members.forEach((acc) => familiesOfGuardian(m.chat_room_id, acc).forEach((f) => {
+    const x = byChild.get(f.child_id) ?? { accounts: [], read: false };
+    x.accounts.push(acc);
+    if (readSet.has(acc)) x.read = true;
+    byChild.set(f.child_id, x);
+  }));
+  const out: UnreadFamilies = { family_total: 0, unread_count: 0, other_class: false, families: [] };
+  const rows: { fam: UnreadFamily; classId: number; kana: string }[] = [];
+  byChild.forEach((x, childId) => {
+    if (!canSeeChild(user, childId)) { out.other_class = true; return; }
+    out.family_total += 1;
+    if (x.read) return;
+    out.unread_count += 1;
+    const child = db.children.find((c) => c.child_id === childId)!;
+    const cls = db.classChildren
+      .filter((cc) => cc.child_id === childId)
+      .map((cc) => db.classes.find((c) => c.class_id === cc.class_id && c.fiscal_year === db.FISCAL_YEAR))
+      .filter((c): c is NonNullable<typeof c> => !!c)
+      .sort((a, b) => a.class_id - b.class_id)[0];
+    const guardians = db.guardianChildren
+      .filter((gc) => gc.child_id === childId && gc.link_status === '1')
+      .map((gc) => ({ gc, g: db.guardians.find((g) => g.guardian_id === gc.guardian_id) }))
+      .filter((r): r is { gc: GuardianChild; g: Guardian } => !!r.g && x.accounts.includes(r.g.account_id))
+      .sort((a, b) => (a.gc.contact_order ?? 1) - (b.gc.contact_order ?? 1) || a.g.guardian_id.localeCompare(b.g.guardian_id))
+      .map(({ gc, g }) => ({
+        guardian_name: g.guardian_name, relationship: gc.relationship,
+        phone_number1: g.phone_number1, phone_number2: g.phone_number2, contact_order: gc.contact_order ?? 1,
+      }));
+    rows.push({
+      fam: { child_id: childId, child_name: child.child_name, class_name: cls?.class_name ?? '', guardians },
+      classId: cls?.class_id ?? 0, kana: child.child_name_kana ?? child.child_name,
+    });
+  });
+  rows.sort((a, b) => a.classId - b.classId || a.kana.localeCompare(b.kana) || a.fam.child_id.localeCompare(b.fam.child_id));
+  out.families = rows.map((r) => r.fam);
+  return out;
 }
 
 const chatApi2 = {

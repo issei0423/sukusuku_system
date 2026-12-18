@@ -216,3 +216,6 @@ const (
 	msgQuoteUnreadable = "引用したお知らせを開けません。引用を外して送ってください。"
 	msgQuoteRetracted  = "引用したお知らせは取り消されました。引用を外して送ってください。"
 )
+
+// チャットの「まだ読んでいない家庭」の誤りと案内（詳細設計書「チャット」(4-14 (6))・「本書で足す文言」(4-1 (6))。web/src/messages.ts と同じ）
+const msgUnreadFamiliesNotStaffMessage = "まだ読んでいない家庭は、園が送ったメッセージについてだけ見られます。"

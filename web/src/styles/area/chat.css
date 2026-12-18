@@ -114,6 +114,11 @@
 }
 .msg.mine { text-align: right; }
 .msg.mine .bubble { background: var(--c-primary-soft); border-radius: 16px 16px 4px 16px; }
+.msg .read-button { margin: 0; padding: 0; border: 0; background: transparent; color: var(--c-link); font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; min-height: var(--tap-min); text-align: left; }
+.unread-family-list, .unread-guardians { list-style: none; margin: 0; padding: 0; }
+.unread-family { padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border-weak); }
+.unread-guardians { margin-top: var(--sp-1); padding-left: var(--sp-3); }
+.unread-phone { white-space: nowrap; }
 .msg .read { margin-top: var(--sp-1); font-size: var(--fs-small); color: var(--c-text-weak); font-variant-numeric: tabular-nums; }
 /* 取り消したメッセージ。日本語の斜体は読みにくいため、色と点線の枠で示す */
 .msg .bubble.retracted { color: var(--c-text-weak); font-style: normal; background: transparent; border-style: dashed; border-color: var(--c-border); }

@@ -19,7 +19,7 @@ import type {
   MisdeliveryRow, RetractedRow, NapChildState, NapAbnormalRow, NapSearchRow,
   DevListRow, DevScheduleRow, CsvRow, FiscalClassRow, StaffAccountRow,
   GuardianAccountRow, ChildGuardianRow, InvitationCodeRow, OperationLogRow, StaffSummary, GuardianHomeRow,
-  DevDraftView, DevEntry, DevSaved, GuardianDiary,
+  DevDraftView, DevEntry, DevSaved, GuardianDiary, UnreadFamilies,
   ContactPage, ContactMonth, ContactClassView, ContactHome, ContactHomeInput, NapSleep, NapExclusion, GrowthRecord,
 } from './shapes';
 import type { SendPhotoInput, SendPhotoResult, PendingDiary } from './shapes';
@@ -524,10 +524,11 @@ const apiChatNap = {
     post<void>(`/api/chat/rooms/${roomId}/thread-status`, { status }),
   // 承諾した名前は、他児の名前の注意（409 other_child_names）のあとの送り直しで付ける（詳細設計書「チャット画面」(2-9 (5))）
   // 引用（園にたずねる）は、保護者が個人チャットへ送るときだけ付ける（詳細設計書「チャット」(4-14 (3))）。
-  // 連絡帳の引用（quote_contact_date）は、同じ形の quote に足す
+  // 引用は、お知らせ（quote_message_id）か連絡帳の日付（quote_contact_date）のどちらか1つ
   send: (_u: SessionUser, roomId: number, body: string, acknowledgedNames?: string[], quote?: ChatQuote) =>
     post<{ chat_message_id: number }>(`/api/chat/rooms/${roomId}/messages`,
-      { body, acknowledged_names: acknowledgedNames ?? [], ...(quote ? { quote_message_id: quote.quote_message_id } : {}) }),
+      { body, acknowledged_names: acknowledgedNames ?? [], ...(quote?.quote_message_id !== undefined ? { quote_message_id: quote.quote_message_id } : {}),
+        ...(quote?.quote_contact_date !== undefined ? { quote_contact_date: quote.quote_contact_date } : {}) }),
   retract: (_u: SessionUser, messageId: number) => post<void>(`/api/chat/messages/${messageId}/retract`),
   edit: (_u: SessionUser, messageId: number, body: string, acknowledgedNames?: string[]) =>
     post<void>(`/api/chat/messages/${messageId}/edit`, { body, acknowledged_names: acknowledgedNames ?? [] }),
@@ -558,6 +559,9 @@ const apiChatNap = {
   // いま読んでいる家庭の数と保護者の人数（取り消し・削除の確認用。職員だけ。詳細設計書「チャット」(4-14 (7))）
   chatReaders: (_u: SessionUser, messageId: number) =>
     get<{ family_count: number; guardian_count: number }>(`/api/chat/messages/${messageId}/readers`),
+  // まだ読んでいない家庭（職員だけ。詳細設計書「チャット」(4-14 (6))）
+  unreadFamilies: (_u: SessionUser, messageId: number) =>
+    get<UnreadFamilies>(`/api/chat/messages/${messageId}/unread-families`),
 
   /* ---- 午睡チェック ---- */
   // 第3引数はモック実装（mock.ts）が権限の判定に使う。サーバはセッションから利用者を引く

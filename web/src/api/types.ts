@@ -441,6 +441,11 @@ export interface ChatMessage {
    */
   quote_message_id?: number | null;
   quote_contact_date?: string | null;
+  /**
+   * 職員の応答だけ。連絡帳の引用から、その園児の連絡帳（園児）画面へ移れるか（読めない職員には押せない形で出す）。
+   * 【仮置き】設計の項目に無い（web/仮置き値.md。server/api_chat.go の QuoteContactReadable）
+   */
+  quote_contact_readable?: boolean;
   quote_excerpt?: string | null;
   quote_room_name?: string | null;
   quote_room_id?: number | null;
