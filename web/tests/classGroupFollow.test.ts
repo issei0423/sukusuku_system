@@ -56,7 +56,7 @@ describe('新規登録では、いまの年度のクラスのクラスグルー�
     const code = await api.issueOneInvitationCode(admin, 'C901', 14);
     const guardian = await api.signUpGuardian({
       code, email: 'follow901@example.jp', password: 'Momo2026!abc', guardian_name: '試験 保護者', relationship: '母',
-      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION,
+      terms_agreed: true, terms_version: db.CURRENT_TERMS_VERSION, phone_number1: '090-0000-0000',
     });
     expect(memberOf(classGroupOf(2), guardian.account_id)?.left_at).toBeNull();
     expect(memberOf(pastRoom, guardian.account_id)).toBeUndefined();

@@ -2,6 +2,7 @@
  * 全機能が共有するユーティリティ
  * 月齢の算出は、機能ごとに実装せず必ずこの関数を呼ぶ（基本設計書.md「月齢の算出」(4-8)）
  */
+import { MSG } from '../messages';
 
 /** 'YYYY-MM-DD' を年月日に分解する */
 function parts(iso: string): [number, number, number] {
@@ -221,6 +222,26 @@ export function napTimerBase(startedAt: string, latestCheckedAts: (string | null
  */
 export function normalizeInvitationCode(code: string): string {
   return code.toUpperCase().replace(/[-ー－‐\s]/g, '');
+}
+
+/** 保護者の連絡先の上限の文字数（基本設計書「入力項目の制約値」(4-12)「保護者の連絡先1・連絡先2」：数字とハイフンで20文字以内） */
+export const PHONE_MAX = 20;
+
+/**
+ * 保護者の連絡先1・2を検査する。新規登録とメニューの「連絡先の変更」が同じ規則を使う
+ * （基本設計書「保護者アカウントの自己登録」(4-3)・「連絡先の変更」(4-3)、詳細設計書「連絡先の変更」(4-15 (2))。
+ * サーバ側は server/api_guardian.go の validateGuardianPhones。片方を直したらもう片方も直す）。
+ * 連絡先1は必須。どちらも数字とハイフンで20文字以内。前後の空白は落とし、連絡先2が空なら null にする
+ */
+export function validateGuardianPhones(phone1: string, phone2: string):
+  { ok: true; phone1: string; phone2: string | null } | { ok: false; message: string } {
+  const p1 = (phone1 ?? '').trim();
+  const p2 = (phone2 ?? '').trim();
+  const bad = (v: string) => [...v].length > PHONE_MAX || !/^[0-9-]+$/.test(v);
+  if (!p1) return { ok: false, message: MSG.phone1Missing };
+  if (bad(p1)) return { ok: false, message: MSG.phoneShape };
+  if (p2 && bad(p2)) return { ok: false, message: MSG.phoneShape };
+  return { ok: true, phone1: p1, phone2: p2 || null };
 }
 
 /**

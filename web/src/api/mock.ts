@@ -23,14 +23,14 @@ import type {
   InvitationCode, NapRecord, NapSession, NapAbnormal, PhysicalRecord, GrowthStandard,
   DevelopmentCheck, DevelopmentResultRecord, DevelopmentItem, ChatRoom, ChatMessage,
   OperationLog, Allergy, FunctionType, OperationType, Paged, Handout,
-  CalendarEvent, CalendarMonth, CalendarEventInput,
+  CalendarEvent, CalendarMonth, CalendarEventInput, CurrentTerms, Guardian,
   ContactHomeRecord, ContactEventRecord, ContactClassRecord, ContactFacilityRecord, NapSleepRecord, NapExclusionRecord,
 } from './types';
 import type { ContactPhotoRecord, PhotoConsentLevel } from './types';
 import type { ContactPhoto, SendPhotoInput, SendPhotoResult, PendingDiary } from './shapes';
 import { photoConsentMessage } from '../messages';
 import {
-  ageInMonths, now, today, addDays, plusMinutes, fromNowMinutes, napAutoCloseAt, normalizeInvitationCode, validateEmail,
+  ageInMonths, now, today, addDays, plusMinutes, fromNowMinutes, napAutoCloseAt, normalizeInvitationCode, validateEmail, validateGuardianPhones,
   validateNewPassword, isRealDate, validateStaffAccountInput, formatYM, isOneDecimal, withinDecimals, daysBetween,
 } from './util';
 import { BODY_POSITION, BREATHING, COMPLEXION, REACTION, HANDOUT_TYPE, SEX, PHOTO_CONSENT } from './codes';
@@ -288,7 +288,7 @@ function childIssuable(childId: string): { found: boolean; issuable: boolean } {
  */
 function targetLabel(table: string, targetId: number | null): string {
   if (targetId === null) return '';
-  if (table === 'm_account' || table === 't_guardian_child') return accountName(targetId);
+  if (table === 'm_account' || table === 't_guardian_child' || table === 'm_guardian') return accountName(targetId);
   if (table === 't_diary' || table === 't_diary_lock') {
     const d = db.diaries.find((x) => x.diary_id === targetId);
     if (!d) return '';
@@ -761,6 +761,8 @@ function buildSessionUser(a: Account): SessionUser {
     class_name: cs ? className(cs.class_id) : null,
     is_temp_password: a.is_temp_password,
     terms_agreed: a.terms_version === CURRENT_TERMS_VERSION,
+    // 保護者のときだけ、自分の連絡先（server/session.go の loadSessionUser と同じ。連絡先2が空なら足さない）
+    ...(g ? { phone_number1: g.phone_number1 ?? '', ...(g.phone_number2 ? { phone_number2: g.phone_number2 } : {}) } : {}),
   };
 }
 
@@ -878,8 +880,13 @@ export const authApi = {
     return ok(undefined);
   },
 
-  async currentTerms() {
-    return ok(db.termsDocs.find((t) => t.terms_version === CURRENT_TERMS_VERSION && t.document_type === '1')!);
+  async currentTerms(): Promise<CurrentTerms> {
+    const terms = db.termsDocs.find((t) => t.terms_version === CURRENT_TERMS_VERSION && t.document_type === '1')!;
+    // 同じ版のプライバシーポリシーも添える（server/api_auth.go の handleCurrentTerms と同じ）
+    const docs = db.termsDocs.filter((t) => t.terms_version === CURRENT_TERMS_VERSION && (t.document_type === '1' || t.document_type === '2'))
+      .sort((a, b) => a.document_type.localeCompare(b.document_type))
+      .map((t) => ({ document_type: t.document_type, terms_version: t.terms_version, body: t.body, published_on: t.published_on }));
+    return ok({ ...terms, documents: docs });
   },
 
   /**
@@ -4469,10 +4476,12 @@ const adminApi3 = {
   async signUpGuardian(
     input: {
       code: string; email: string; password: string; guardian_name: string; relationship: string;
-      /** 利用規約に同意したか（画面の「利用規約に同意します」）と、画面に出して同意を得た規約の版 */
+      /** 規約に同意したか（「利用規約に同意します」と「プライバシーポリシーに同意します」の両方にチェックが入っているとき true）と、画面に出して同意を得た規約の版 */
       terms_agreed: boolean; terms_version: string;
       /** 写真の利用同意の選択。園児の同意が初期値のままのときだけ必須（GitHub Issue #435） */
       photo_consent_level?: PhotoConsentLevel;
+      /** 緊急連絡先。連絡先1は必須、連絡先2は任意（画面詳細図「新規登録画面（保護者）」(2-3) 項目14・15） */
+      phone_number1: string; phone_number2?: string;
     },
   ): Promise<SessionUser> {
     /*
@@ -4490,7 +4499,7 @@ const adminApi3 = {
      * 同意した版は、画面に出した版といま有効な版が同じときだけ記録する（同「同意履歴（t_terms_agreement）」(5-2)）。
      * 文言は server/api_auth.go と同じ
      */
-    if (input.terms_agreed !== true) return fail('利用規約に同意いただけない場合、ご利用いただけません。');
+    if (input.terms_agreed !== true) return fail(MSG.termsNotAgreed);
     // 【仮置き】画面に出していた規約が、送るまでのあいだに改定されたときの文言（web/仮置き値.md）
     if (input.terms_version !== CURRENT_TERMS_VERSION) {
       return fail('利用規約が改定されました。改定後の利用規約をお読みいただき、あらためて同意してください。');
@@ -4512,6 +4521,9 @@ const adminApi3 = {
     if (!GUARDIAN_RELATIONSHIPS.includes(input.relationship)) {
       return fail('続柄は 母・父・祖母・祖父・その他 から選んでください');
     }
+    // 緊急連絡先。連絡先1は必須、どちらも数字とハイフンで20文字以内（メニューの「連絡先の変更」と同じ検査。server/api_auth.go と同じ）
+    const phones = validateGuardianPhones(input.phone_number1, input.phone_number2 ?? '');
+    if (!phones.ok) return fail(phones.message);
     // 写真の利用同意（園児の同意が初期値のままのときは必須。server/api_auth.go と同じ）
     const consentError = photoConsentChoiceError(c.child_id, input.photo_consent_level);
     if (consentError) return fail(consentError);
@@ -4527,7 +4539,7 @@ const adminApi3 = {
     const guardianId = `G${String(db.guardians.length + 1).padStart(3, '0')}`;
     db.guardians.push({
       guardian_id: guardianId, account_id: accountId, guardian_name: input.guardian_name,
-      phone_number1: null, phone_number2: null, created_at: now(), updated_at: now(),
+      phone_number1: phones.phone1, phone_number2: phones.phone2, created_at: now(), updated_at: now(),
     });
     db.guardianChildren.push({
       guardian_id: guardianId, child_id: c.child_id, relationship: input.relationship,
@@ -7847,6 +7859,27 @@ const guardianApi = {
     return ok({ ok: true as const, child_id: c.child_id });
   },
 
+  /**
+   * 連絡先の変更（POST /api/guardian/contact）。検査の順と書き込みは server/api_guardian.go の handleGuardianContact と同じ。
+   * 保護者だけ。連絡先1は必須、どちらも数字とハイフンで20文字以内、連絡先2は空なら null。猶予期間中も変えられる。
+   * 書けるのは自分の行だけ。連絡順は変えない。操作ログは 7・2（m_guardian、target_id は保護者のアカウント）で、変わった項目だけを残す
+   */
+  async updateContact(user: SessionUser, phone1: string, phone2: string): Promise<Guardian> {
+    if (user.role !== '3' || !user.guardian_id) return fail(MSG.guardianOnly);
+    const phones = validateGuardianPhones(phone1, phone2);
+    if (!phones.ok) return fail(phones.message);
+    const g = db.guardians.find((x) => x.guardian_id === user.guardian_id);
+    if (!g) return fail(MSG.contactSaveFailed);
+    const before: Field[] = [['連絡先1', g.phone_number1 ?? null], ['連絡先2', g.phone_number2 ?? null]];
+    const after: Field[] = [['連絡先1', phones.phone1], ['連絡先2', phones.phone2]];
+    g.phone_number1 = phones.phone1;
+    g.phone_number2 = phones.phone2;
+    g.updated_at = now();
+    // 【仮置き】何も変わらなかったときは残さない（AI の下書きの利用と同じ。server/api_guardian.go と同じ）
+    const [b, a] = changedFields(before, after);
+    if (a !== '{}') log(user.account_id, '7', '2', 'm_guardian', user.account_id, null, b, a);
+    return ok({ ...g });
+  },
   /**
    * AI の下書きを使わない・使う（POST /api/guardian/children/{childID}/ai-opt-out）。検査の順は server/api_guardian.go の handleAiOptOut と同じ。
    * 紐づけが有効（1）な自児だけ。無い・終了は「この園児の連絡帳は開けません。」、猶予中は「卒園・退園したお子さまの設定は変えられません。」。

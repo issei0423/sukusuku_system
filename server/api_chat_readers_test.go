@@ -126,7 +126,7 @@ func TestChatReaders(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := send(t, h, nil, "POST", "/api/signup", `{"code":"`+issued.Code+`","email":"endo.haha@example.jp",
-			"password":"endo-5678","guardian_name":"遠藤 母","relationship":"母","terms_agreed":true,"terms_version":"1.1"}`)
+			"password":"endo-5678","guardian_name":"遠藤 母","relationship":"母","terms_agreed":true,"terms_version":"1.1","phone_number1":"090-0000-0000"}`)
 		expectStatus(t, rec, http.StatusOK)
 		if _, err := a.db.Exec(`UPDATE t_chat_member SET joined_at = replace(datetime(joined_at, '-5 seconds'), ' ', 'T')
 			WHERE account_id = (SELECT account_id FROM m_account WHERE email = 'endo.haha@example.jp')`); err != nil {

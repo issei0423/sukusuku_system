@@ -12,7 +12,7 @@ import type {
   Child, ClassRoom, ClassAdminRow, ClassSaveInput, Diary, SessionUser, Role, NapRecord, NapSession,
   PhysicalRecord, GrowthStandard, DevelopmentCheck, DevelopmentResultRecord,
   DevelopmentItem, DevelopmentCategory, ChatRoom, ChatMessage, Allergy, Paged, Sex, Handout,
-  CalendarMonth, CalendarEvent, CalendarEventInput, PhotoConsentLevel,
+  CalendarMonth, CalendarEvent, CalendarEventInput, PhotoConsentLevel, CurrentTerms, Guardian,
 } from './types';
 import type {
   LoginError, ChildInput, DiaryFilter, DiaryInput, DiaryTemplate, ChatRoomView, ChatQuote,
@@ -399,7 +399,7 @@ const apiAuth = {
     await post('/api/terms/agree');
   },
 
-  currentTerms: () => get<{ terms_version: string; body: string; published_on: string }>('/api/terms'),
+  currentTerms: () => get<CurrentTerms>('/api/terms'),
 
   /**
    * 招待コードの確認。ログインしている保護者（お子さまの追加）には園児名も返る（詳細設計書「お子さまの追加」(4-15 (1))）。
@@ -413,6 +413,8 @@ const apiAuth = {
     terms_agreed: boolean; terms_version: string;
     /** 写真の利用同意の選択。園児の同意が初期値のままのときだけ必須（GitHub Issue #435） */
     photo_consent_level?: PhotoConsentLevel;
+    /** 緊急連絡先。連絡先1は必須、連絡先2は任意（画面詳細図「新規登録画面（保護者）」(2-3) 項目14・15） */
+    phone_number1: string; phone_number2?: string;
   }): Promise<SessionUser> {
     const u = await post<SessionUser>('/api/signup', input);
     await loadReferenceFor(u);
@@ -967,6 +969,9 @@ const guardianApi = {
     await loadReference();
     return r;
   },
+  /** 連絡先の変更（4-15 (2)）。自分の連絡先1（必須）・連絡先2（任意）を変える */
+  updateContact: (_u: SessionUser, phone1: string, phone2: string) =>
+    post<Guardian>('/api/guardian/contact', { phone_number1: phone1, phone_number2: phone2 }),
   /** AI の下書きを使わない・使う（4-15 (3)）。自分の紐づけの値だけを変える */
   aiOptOut: (_u: SessionUser, childId: string, optOut: boolean) =>
     post<{ ok: true }>(`/api/guardian/children/${encodeURIComponent(childId)}/ai-opt-out`, { opt_out: optOut }),

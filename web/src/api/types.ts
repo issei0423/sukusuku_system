@@ -134,6 +134,17 @@ export interface Terms {
   covers_external_ai?: boolean;
 }
 
+/**
+ * GET /api/terms の応答。利用規約（従来の項目）に、同じ版の2つの文書（利用規約・プライバシーポリシー）を documents として添える
+ * （インタフェース一覧「経路の一覧」(1)。新規登録の画面が両方を出す。プライバシーポリシーがまだ入っていない版は利用規約だけ）
+ */
+export interface CurrentTerms {
+  terms_version: string;
+  body: string;
+  published_on: string;
+  documents: { document_type: TermsDocumentType; terms_version: string; body: string; published_on: string }[];
+}
+
 /* ---- 園児・クラス（基本設計書 5-3） ---- */
 
 /** 園児（m_child） */
@@ -927,6 +938,12 @@ export interface SessionUser {
   is_temp_password: boolean;
   /** 最新版の規約に同意済みか。未同意なら利用規約同意画面へ送る */
   terms_agreed: boolean;
+  /**
+   * 保護者のときだけ、自分の連絡先（メニューの「連絡先の変更」の初期値。詳細設計書「連絡先の変更」(4-15 (2)) の GET /api/me の広げ方）。
+   * 連絡先1が空のままの保護者（移しで空の行が残った家庭）は空の文字。連絡先2が空なら無い
+   */
+  phone_number1?: string;
+  phone_number2?: string | null;
 }
 
 /** 一覧のページング結果（基本設計書「一覧表示とページング」(3-7)） */

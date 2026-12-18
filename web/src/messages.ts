@@ -74,6 +74,14 @@ export const MSG = {
   childAlreadyAdded: 'このお子さまはすでに追加されています。',
   relationshipRequired: '続柄を選んでください。',
   addChildFailed: '追加できませんでした。もう一度お試しください。',
+  /* 保護者の連絡先（新規登録と、メニューの「連絡先の変更」。server/messages.go の msgPhone1Missing・msgPhoneShape と同じ。
+     基本設計書「メッセージ一覧」(4-12) の「連絡先1の欠落」、詳細設計書「連絡先の変更」(4-15 (2))・「本書で足す文言」(4-1 (6))） */
+  phone1Missing: '連絡先1（電話番号）を入力してください。急ぎのときに園からお電話するために使います。',
+  phoneShape: '電話番号は、数字とハイフンで20文字以内で入力してください。',
+  /** 保存できなかったとき（server/messages.go の msgContactSaveFailed）。モックでは連絡先の行が無いときだけ */
+  contactSaveFailed: '保存できませんでした。もう一度お試しください。',
+  /* 規約に同意しない（server/api_auth.go の termsNotAgreedMessage と同じ。基本設計書「メッセージ一覧」(4-12)） */
+  termsNotAgreed: '利用規約とプライバシーポリシーに同意いただけない場合、ご利用いただけません。',
   /* 登録・お子さまの追加のときの写真の利用同意（server/messages.go の msgPhotoConsentRequired と同じ。GitHub Issue #435。2026-12-04 持ち主の判断） */
   photoConsentRequired: '写真の利用同意を選んでください。',
   /* 招待コードの誤りの4つ（server/messages.go の msgInvitation… と同じ。基本設計書「メッセージ一覧」(4-12) の招待コードの4つ・
@@ -167,6 +175,26 @@ export const PHOTO_CONSENT_TEXT = {
   } as Record<'1' | '2' | '3', string>,
   /** すでに決まっているときの案内 */
   decided: (levelLabel: string) => `このお子さまの写真の利用同意は、すでに「${levelLabel}」で登録されています。変えたいときは園にお伝えください。`,
+} as const;
+
+/*
+ * ---- 保護者のメニューの「連絡先の変更」のダイアログと、新規登録の緊急連絡先の文言 ----
+ * 詳細設計書「連絡先の変更」(2-15 (3))（本書で足す文言）、図/画面詳細図「連絡先の変更（保護者のメニュー）」(1-3 (8))・
+ * 「新規登録画面（保護者）」(2-3) 項目14・15
+ */
+export const CONTACT_CHANGE_TEXT = {
+  /** メニューの項目とダイアログの題（図/画面詳細図「保護者（スマートフォン）」(1-2) の項目16） */
+  title: '連絡先の変更',
+  phone1Label: '連絡先1',
+  phone2Label: '連絡先2',
+  /** 連絡先1の欄の下（連絡先の変更の項目1、新規登録の項目14） */
+  hint: '急ぎのときに園からお電話するために使います',
+  cancel: 'やめる',
+  submit: '保存する',
+  changed: '連絡先を変えました。',
+  /** 新規登録の欄の名前（図/画面詳細図 (2-3) の項目14・15） */
+  signupPhone1Label: '緊急連絡先（連絡先1）',
+  signupPhone2Label: '緊急連絡先（連絡先2）',
 } as const;
 
 /*
