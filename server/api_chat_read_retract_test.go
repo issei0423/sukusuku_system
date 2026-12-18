@@ -30,6 +30,14 @@ func chatMessagesOf(t *testing.T, h http.Handler, c *http.Cookie, roomID string)
 	return out
 }
 
+// readCountOf は、メッセージの職員の画面の既読の人数。入っていなければ 0（職員の応答には 0 でも入る）
+func readCountOf(m ChatMessage) int {
+	if m.ReadCount == nil {
+		return 0
+	}
+	return *m.ReadCount
+}
+
 func memberIDsOf(t *testing.T, h http.Handler, c *http.Cookie, roomID string) map[int64]bool {
 	t.Helper()
 	var list []memberView
@@ -86,7 +94,7 @@ func TestMarkReadSkipsMessagesBeforeJoined(t *testing.T) {
 		t.Fatalf("見えない登録前のメッセージが既読になった（%d 件）", n)
 	}
 	suzuki := loginAs(a, 3, "staff")
-	if got := chatMessagesOf(t, h, suzuki, personalRoom)[7].ReadCount; got != 0 {
+	if got := readCountOf(chatMessagesOf(t, h, suzuki, personalRoom)[7]); got != 0 {
 		t.Fatalf("職員の画面の既読 = %d, want 0", got)
 	}
 
@@ -99,7 +107,7 @@ func TestMarkReadSkipsMessagesBeforeJoined(t *testing.T) {
 		id := sentID(t, call(t, h, suzuki, "POST", "/api/chat/rooms/"+personalRoom+"/messages",
 			`{"body":"ご登録ありがとうございます。"}`).Body)
 		call(t, h, haha, "POST", "/api/chat/rooms/"+personalRoom+"/read", "")
-		if got := chatMessagesOf(t, h, suzuki, personalRoom)[id].ReadCount; got != 1 {
+		if got := readCountOf(chatMessagesOf(t, h, suzuki, personalRoom)[id]); got != 1 {
 			t.Fatalf("既読 = %d, want 1", got)
 		}
 	})
@@ -154,11 +162,11 @@ func TestReadCountCountsGuardiansInGuardianRooms(t *testing.T) {
 
 	t.Run("保護者が参加するチャンネルでは、保護者の既読だけを数える", func(t *testing.T) {
 		// さくら組の「9時に園庭でお願いします。」（ID 3）は、職員 3 名（1・2・4）が読み、保護者は誰も読んでいない
-		if got := chatMessagesOf(t, h, suzuki, "3")[3].ReadCount; got != 0 {
+		if got := readCountOf(chatMessagesOf(t, h, suzuki, "3")[3]); got != 0 {
 			t.Fatalf("既読 = %d, want 0（職員の既読を数えない）", got)
 		}
 		call(t, h, loginAs(a, 6, "guardian"), "POST", "/api/chat/rooms/3/read", "")
-		if got := chatMessagesOf(t, h, suzuki, "3")[3].ReadCount; got != 1 {
+		if got := readCountOf(chatMessagesOf(t, h, suzuki, "3")[3]); got != 1 {
 			t.Fatalf("保護者が読んだあとの既読 = %d, want 1", got)
 		}
 	})
@@ -166,7 +174,7 @@ func TestReadCountCountsGuardiansInGuardianRooms(t *testing.T) {
 	t.Run("職員だけのチャンネルでは、職員の既読を数える", func(t *testing.T) {
 		// 職員チャットの「来週の職員会議は水曜16時からです。」（ID 8、遠藤が送った）
 		call(t, h, suzuki, "POST", "/api/chat/rooms/2/read", "")
-		if got := chatMessagesOf(t, h, loginAs(a, 2, "staff"), "2")[8].ReadCount; got != 1 {
+		if got := readCountOf(chatMessagesOf(t, h, loginAs(a, 2, "staff"), "2")[8]); got != 1 {
 			t.Fatalf("職員チャットの既読 = %d, want 1", got)
 		}
 	})

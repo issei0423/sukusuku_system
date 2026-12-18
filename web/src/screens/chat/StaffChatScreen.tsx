@@ -23,6 +23,7 @@ import type { ChatMessage } from '../../api/types';
 import type { NameMatch } from '../../api/shapes';
 import NameCheckDialog from '../../components/NameCheckDialog';
 import IncomingLog from './IncomingLog';
+import ConfirmedLabel from './ConfirmedLabel';
 import { useIncomingMessages } from './useIncomingMessages';
 import { matchesRoomQuery } from './roomSearch';
 import { focusAfter, focusedNow } from '../../focusAfter';
@@ -222,6 +223,19 @@ export default function StaffChatScreen() {
     catch (e) { setError((e as Error).message); }
   };
 
+  /*
+   * 保護者のメッセージに「確認しました」を付ける（詳細設計書「チャット画面（職員・保護者）」(2-9 (2))）。
+   * 確認のダイアログを挟まない（段1）。楽観的に表示を変えず、サーバの応答のあとに読み直す。外す操作は持たない
+   */
+  const confirm = async (messageId: number) => {
+    setError(null);
+    try {
+      await api.confirmMessage(user!, messageId);
+      notify('確認しました。保護者の画面に「園が確認しました」が出ます。');
+      messages.refresh();
+    } catch (e) { setError((e as Error).message); }
+  };
+
   const react = async (messageId: number, type: string) => {
     setError(null);
     try { await api.toggleReaction(user!, messageId, type); messages.refresh(); }
@@ -358,6 +372,8 @@ export default function StaffChatScreen() {
                 canDelete={user!.role === '1' && m.sender_account_id !== user!.account_id}
                 showRole={guardianRoom}
                 readOnly={!!current?.left}
+                canConfirm={current?.room.room_type === '4' && m.sender_role === '3' && !m.confirmed_at}
+                onConfirm={() => confirm(m.chat_message_id)}
                 menuOpen={menuId === m.chat_message_id}
                 bindPress={secondary}
                 onMenu={(open) => setMenuId((cur) => (open ? m.chat_message_id : cur === m.chat_message_id ? null : cur))}
@@ -492,7 +508,7 @@ function RetractDialog({ message, mine, isAdmin, guardianRoom, busy, onConfirm, 
 }
 
 /** 1件のメッセージ。既読は人数で示す（画面詳細図 4-1） */
-function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, onRetract, onEdit, onReact, menuOpen, onMenu, bindPress }: {
+function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, canConfirm, onConfirm, onRetract, onEdit, onReact, menuOpen, onMenu, bindPress }: {
   message: ChatMessage; mine: boolean; canEdit: boolean;
   /** 管理者が他者のメッセージを削除できるか（誤送信への対応。基本設計書「誤送信への対応」(4-6)） */
   canDelete: boolean;
@@ -500,6 +516,12 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, onR
   showRole: boolean;
   /** 外れたチャンネルの過去ログ。操作の一覧（リアクション・編集・取消）を出さない */
   readOnly: boolean;
+  /**
+   * 「確認しました」を出すか。保護者が送った、まだ確認していないメッセージ（個人チャット）。
+   * 出す人の判定（その園児の個人チャットに書ける職員）は利便で、担保はサーバ（詳細設計書「チャット」(4-14 (5))）。
+   * 外れたチャンネルの過去ログ（readOnly）には出さない。外す操作は置かない
+   */
+  canConfirm: boolean; onConfirm: () => void;
   onRetract: () => void; onEdit: (body: string, acknowledged?: string[]) => Promise<void>; onReact: (reactionType: string) => void;
   menuOpen: boolean; onMenu: (open: boolean) => void;
   /** 右クリック・長押しで一覧を開く扱い（secondaryAction.ts）。画面に1つ置いたものを受け取る */
@@ -666,6 +688,8 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, onR
         付いているものだけを並べる。付けるためのボタンは、操作の一覧の中に置く
       */}
       <Reactions reactions={message.reactions ?? []} onToggle={onReact} showAdd={false} />
+      {/* 「確認しました」を付けたあとの印。押した職員の名字を添える（保護者の画面には添えない） */}
+      {message.confirmed_at && !editing && <ConfirmedLabel at={message.confirmed_at} staffName={message.confirmed_staff_name} />}
       {/*
         既読は自分の発言にだけ出す。保護者が参加するチャンネルでは、保護者の既読だけを数える
         （要件定義書「チャットツール」(4-3)「既読確認」。server/api_chat.go の readCountRoles。GitHub Issue #171）
@@ -706,6 +730,10 @@ function MessageRow({ message, mine, canEdit, canDelete, showRole, readOnly, onR
                 （基本設計書「誤送信への対応」(4-6)、要件定義書「チャットツール」(4-3)「メッセージの削除｜他者が送信した
                 メッセージを削除する｜管理者」。GitHub Issue #171）。どちらも確かめてから行う
               */}
+              {canConfirm && !readOnly && (
+                <button type="button" className="btn-sm"
+                  onClick={() => { closeMenu(); onConfirm(); }}>確認しました</button>
+              )}
               {canEdit && (
                 <button type="button" className="btn-sm"
                   onClick={() => { setDraft(message.body); setEditing(true); onMenu(false); }}>編集</button>

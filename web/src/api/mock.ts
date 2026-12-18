@@ -1752,8 +1752,13 @@ export const chatApi = {
     return ok(db.chatMessages.filter((m) => m.chat_room_id === roomId
       && !hiddenBeforeJoined(user, m) && !hiddenAfterLeft(user, m))
       .sort((a, b) => a.sent_at.localeCompare(b.sent_at))
-      .map((m) => ({
+      .map(({ confirmed_staff_id: _confirmedStaffId, ...m }) => ({
         ...m,
+        // 「確認しました」。時刻は全員に、押した職員の名前は職員にだけ返す。取り消したメッセージには出さない
+        // （押した職員の ID は応答に入れない。server/api_chat.go の handleChatMessages と同じ）
+        confirmed_at: m.is_deleted ? null : m.confirmed_at ?? null,
+        ...(isStaff && !m.is_deleted && m.confirmed_at && _confirmedStaffId
+          ? { confirmed_staff_name: staffName(_confirmedStaffId) } : {}),
         sender_name: accountName(m.sender_account_id),
         // 職員か保護者かを吹き出しに添えるために返す（GitHub Issue #141。api_chat.go の SenderRole と同じ）
         sender_role: findAccount(m.sender_account_id)?.role,
@@ -1951,6 +1956,39 @@ export const chatApi = {
     log(user.account_id, '2', '2', 't_chat_message', messageId, null, before, body);
     publishMessage(m);
     return ok(undefined);
+  },
+
+  /**
+   * 「確認しました」。職員が、保護者のメッセージに付ける。押した職員と時刻を残す。外す操作は持たない
+   * （基本設計書「確認しました」(4-7)、詳細設計書「チャットの「確認しました」と引用」(3-8)・「チャット」(4-14 (5))。
+   * サーバ側は server/api_chat_confirm.go の handleConfirmMessage）。
+   * 無い・読めない・保護者が呼んだ、は同じ「このチャンネルを参照する権限がありません」にする
+   */
+  async confirmMessage(user: SessionUser, messageId: number): Promise<ChatMessage> {
+    const m = db.chatMessages.find((x) => x.chat_message_id === messageId);
+    if (!m || user.role === '3' || !canReadRoom(user, m.chat_room_id) || hiddenAfterLeft(user, m)) {
+      return fail('このチャンネルを参照する権限がありません');
+    }
+    if (m.is_deleted) return fail('このメッセージはすでに取り消されています');
+    // 付けられるのは、保護者が送ったメッセージだけ
+    if (findAccount(m.sender_account_id)?.role !== '3') return fail('「確認しました」は保護者のメッセージにだけ付けられます。');
+    // 個人チャットは、その園児について書ける職員（いまの担任と管理者。フリーと引き継ぎ猶予中の前の担任は読めても書けない）
+    const room = db.chatRooms.find((r) => r.chat_room_id === m.chat_room_id) as ChatRoomWithChild | undefined;
+    if (room?.room_type !== '4' || !room.child_id || !contactAccess(user, room.child_id).write) {
+      return fail('このメッセージに「確認しました」を付けられません。担任か管理者にご依頼ください。');
+    }
+    // すでに確認済みなら書き換えない（最初に押した職員のまま）。知らせも送らず、操作ログも残さない
+    if (!m.confirmed_at) {
+      m.confirmed_staff_id = user.staff_id;
+      m.confirmed_at = now();
+      log(user.account_id, '2', '2', 't_chat_message', messageId, null, null, JSON.stringify({ 確認: '確認しました' }));
+      publishMessage(m);
+    }
+    const { confirmed_staff_id: byId, ...rest } = m;
+    return ok({
+      ...rest, sender_name: accountName(m.sender_account_id), sender_role: findAccount(m.sender_account_id)?.role,
+      confirmed_staff_name: byId ? staffName(byId) : undefined, reactions: [],
+    });
   },
 
   /**

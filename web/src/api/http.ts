@@ -528,6 +528,9 @@ const apiChatNap = {
   retract: (_u: SessionUser, messageId: number) => post<void>(`/api/chat/messages/${messageId}/retract`),
   edit: (_u: SessionUser, messageId: number, body: string, acknowledgedNames?: string[]) =>
     post<void>(`/api/chat/messages/${messageId}/edit`, { body, acknowledged_names: acknowledgedNames ?? [] }),
+  // 「確認しました」。保護者のメッセージに職員が付ける。外す操作は無い（詳細設計書「チャット」(4-14 (5))）
+  confirmMessage: (_u: SessionUser, messageId: number) =>
+    post<ChatMessage>(`/api/chat/messages/${messageId}/confirm`),
   // 一般の職員には、いま参加しているグループだけが返る（GitHub Issue #172）。第1引数はモックが判定に使う
   groups: (_u: SessionUser) => get<ChatRoom[]>('/api/chat/groups'),
   // 目的別グループへ入れられる相手（有効な職員）。一般の職員も取得できる

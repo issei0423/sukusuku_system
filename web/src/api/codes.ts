@@ -76,7 +76,8 @@ export const REACTION: Record<string, { emoji: string; label: string }> = {
   '1': { emoji: '👍', label: '了解' },
   '2': { emoji: '🙏', label: 'ありがとう' },
   '3': { emoji: '😊', label: 'うれしい' },
-  '4': { emoji: '✅', label: '確認しました' },
+  // 職員の操作の一覧にある「確認しました」（保護者のメッセージへの確認。詳細設計書「チャット」(4-14 (5))）と名前が重ならないよう、「読みました」にしてある
+  '4': { emoji: '✅', label: '読みました' },
 };
 
 /** 個人チャットのスレッドの状態（m_chat_room.thread_status） */
