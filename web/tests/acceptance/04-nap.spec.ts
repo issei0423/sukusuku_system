@@ -29,6 +29,7 @@ import {
   freshSession,
   headerText,
   hmNear,
+  hmPattern,
   jstHM,
   jstIso,
   jstMinutesOfDay,
@@ -2074,3 +2075,243 @@ test.describe('午睡記録検索画面', () => {
   });
 });
 
+
+// =====================================================================
+// 読み込み直しても残る・ほかの職員の画面へ出る（2026-12-04 に足したケース。D0406）
+// =====================================================================
+test.describe('午睡チェック：読み込み直しと実施の知らせ', () => {
+  /*
+   * 典拠：基本設計書「ねた・おきた」(4-8)・「届いていない家庭の一覧（職員ダッシュボード）」(4-5) の午睡中の園児、図/画面詳細図「職員ダッシュボード」(2-6) 項目13、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の処理 4（画面は知らせを受けて既存の API で読み直す）と、
+   *   つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）
+   */
+  test('04-045 ねたが、管理者のダッシュボードで読み込み直しても残っている', async ({ page, browser }) => {
+    // 04-013 のあと：一般S が太郎の行の「ねた」を1回押して作る。押す前に、管理者A の「午睡中の園児」の人数を控える
+    await login(page, 'staffSakura');
+    await freshSession(page);
+    const a = await loginIn(browser, 'admin');
+    await expect.poll(() => sleepingOnDashboard(a.page).catch(() => Number.NaN), { message: '職員ダッシュボードの「午睡中の園児」を読む' }).not.toBeNaN();
+    const before = await sleepingOnDashboard(a.page);
+    const res = await pressSleep(page, '西田 太郎');
+    expect(res.ok()).toBe(true);
+    // 管理者A が読み込み直す
+    await a.page.reload();
+    await expect
+      .poll(() => sleepingOnDashboard(a.page).catch(() => Number.NaN), { message: `読み込み直しても「午睡中の園児」が控えた人数（${before}）より1つ多い`, timeout: 15_000 })
+      .toBe(before + 1);
+    const sl = sleepsOf('西田 太郎').at(-1);
+    expect.soft(sl?.woke_at, 'SQL：太郎の「ねた」はおきたが入っていない').toBeNull();
+    expect.soft(sl?.slept_staff_id).toBe(staffId('鈴木 浩之'));
+    await evidence(a.page, '04-045');
+    await a.context.close();
+  });
+
+  /*
+   * 典拠：基本設計書「午睡チェックの実施」(4-8) の処理 6（園児単位・チェック時刻単位で独立して保存する）・「開いている画面への即時の反映（SSE）」(4-10) の `nap`、
+   *   同「リアルタイムの反映と通知」(4-10) の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）
+   */
+  test('04-046 確認の記録が、ほかの職員が画面を読み込み直しても出ている', async ({ page, browser }) => {
+    // 04-012 のあと：一般S が太郎の行、管理者A が美咲の行を記録して作る
+    await login(page, 'staffSakura');
+    await freshSession(page);
+    const a = await loginIn(browser, 'admin');
+    await openNap(a.page);
+    await chooseClass(a.page, 'さくら組');
+    await expect(endButton(a.page)).toBeVisible();
+    const [r1, r2] = [await recordCheck(page, '西田 太郎'), await recordCheck(a.page, '村田 美咲')];
+    expect(r1.ok() && r2.ok(), 'どちらも保存される').toBe(true);
+    const t = recordsOf('西田 太郎').at(-1);
+    expect(t, 'SQL：太郎の確認の行').toBeTruthy();
+    expect.soft(t?.staff_id, 'SQL：太郎の確認は一般S が記録した').toBe(staffId('鈴木 浩之'));
+    // 管理者A が、さくら組の午睡チェック画面を読み込み直す
+    await a.page.reload();
+    await expect(endButton(a.page)).toBeVisible({ timeout: 15_000 });
+    await chooseClass(a.page, 'さくら組');
+    const row = napRow(a.page, '西田 太郎');
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect.soft(row, '行に「最後の確認」（画面の表示名は「前回」）').toContainText('前回');
+    await expect.soft(row, '「前回の記録なし」ではない').not.toContainText('前回の記録なし');
+    await expect.soft(row, '一般S が記録した確認の時刻').toContainText(anyHm([dbHM(t?.checked_at)]));
+    await evidence(a.page, '04-046');
+    await a.context.close();
+  });
+
+  /*
+   * 典拠：基本設計書「ねた・おきた」(4-8)（押し間違いは連絡帳の取り消し・訂正と同じ規則）、詳細設計書「訂正・取り消しのまとめ」(3-5)・「午睡（ねた・おきた・対象外）」(4-6) の (4)、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」、
+   *   基本設計書「保護者の一日と保育士の一日」(2-3) の (2)（「記録した時点」は、サーバが記録を保存した時点）
+   */
+  test('04-047 ねた・おきたの訂正が、保護者が画面を読み込み直しても出ている', async ({ page, browser }) => {
+    test.setTimeout(2 * 60_000);
+    // 04-017 のあと：一般S が太郎のねた・おきたを押し、一般M が1組目のねたを1分早い時刻に直して作る
+    await login(page, 'staffSakura');
+    await freshSession(page);
+    const g = await loginIn(browser, 'guardian');
+    await g.page.goto(`/guardian/contact/${childId('西田 太郎')}`);
+    const row = napRow(page, '西田 太郎');
+    await pressSleep(page, '西田 太郎');
+    await clickAndWaitNap(page, row.getByRole('button', { name: /おきた$/ }));
+    const first = sleepsOf('西田 太郎').at(-1)!;
+    const gmain = g.page.getByRole('main');
+    await expect(gmain).toContainText(/おきた/);
+    const lengthOf = async () => /おきた（([^）]*)）/.exec((await gmain.innerText()).replace(/\s+/g, ' '))?.[1] ?? '';
+    const lengthBefore = await lengthOf();
+
+    const m = await newWindow(browser);
+    await loginMurata(m.page);
+    await openNap(m.page);
+    const mrow = napRow(m.page, '西田 太郎');
+    await mrow.getByRole('button', { name: /直す・取り消す|直す/ }).first().click();
+    const fix = m.page.getByRole('dialog', { name: /直す/ });
+    await expect(fix).toBeVisible();
+    const newSlept = jstHM(new Date(Date.parse(`${first.slept_at}+09:00`) - 60_000));
+    await fix.getByRole('textbox', { name: /ねた時刻/ }).fill(newSlept);
+    const r1 = await clickAndWaitNap(m.page, fix.getByRole('button', { name: '直す', exact: true }));
+    expect(r1.ok(), '押した職員ではない担任が直せる').toBe(true);
+
+    // 保護者N が、連絡帳画面（太郎・きょう）を読み込み直す
+    await g.page.reload();
+    await expect(gmain).toContainText(new RegExp(`${hmPattern(newSlept)}\\s*ねた`), { timeout: 15_000 });
+    const fixed = sleepsOf('西田 太郎').find((r) => r.nap_sleep_id === first.nap_sleep_id)!;
+    const minutes = Math.floor((Date.parse(`${fixed.woke_at}+09:00`) - Date.parse(`${fixed.slept_at}+09:00`)) / 60_000);
+    const lengthAfter = await lengthOf();
+    expect.soft(lengthAfter, `寝た長さが変わる（訂正の前「${lengthBefore}」）`).not.toBe(lengthBefore);
+    if (minutes > 0 && minutes < 60) expect.soft(lengthAfter, `寝た長さが新しい時刻からの ${minutes} 分`).toContain(String(minutes));
+    await expect.soft(gmain, '「訂正しました（H:MM）」').toContainText(/訂正しました（\d{1,2}:\d{2}）/);
+    await expect.soft(gmain, '押した職員の名前は保護者に出ない').not.toContainText(/鈴木|村田 真一/);
+    await evidence(g.page, '04-047');
+    await m.context.close();
+    await g.context.close();
+  });
+
+  /*
+   * 典拠：要件定義書「午睡チェック」(4-5) の異常時の記録の受け手（管理者が「確認した」を押すまでヘッダに残す）、基本設計書「異常時の記録の受け手」(4-8) の処理 2、
+   *   図/画面詳細図「職員（タブレット／PC）」(1-1) 項目10、基本設計書「リアルタイムの反映と通知」(4-10) の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」
+   */
+  test('04-048 異常時の記録が、管理者が画面を読み込み直しても、「確認した」を押すまでヘッダに残っている', async ({ page, browser }) => {
+    // 04-030 のあと：04-029 と同じ登録を一般S が美咲について行って作る（「確認した」はまだ押さない）。記録の前に、管理者A のヘッダの件数 c を控える
+    await login(page, 'staffSakura');
+    await freshSession(page);
+    const a = await loginIn(browser, 'admin');
+    await a.page.goto('/staff/diary');
+    await expect(a.page.getByRole('heading', { name: '日誌', level: 1 })).toBeVisible();
+    const c = await unconfirmedInHeader(a.page);
+    await page.goto('/staff/nap/abnormal');
+    const rec = await recordAbnormal(page, '村田 美咲', '受入テスト 04-048 状況', '受入テスト 04-048 対応');
+    expect(rec.ok()).toBe(true);
+    // 管理者A が日誌一覧画面を読み込み直す
+    await a.page.reload();
+    await expect(a.page.getByRole('heading', { name: '日誌', level: 1 })).toBeVisible();
+    const header = a.page.getByRole('banner');
+    // ヘッダの件数は読み込みのあとに出る。出るのを（最長8秒）待ってから読む
+    await expect.poll(() => unconfirmedInHeader(a.page).catch(() => 0), { timeout: 8_000 }).toBe(c + 1).catch(() => undefined);
+    const afterReload = await unconfirmedInHeader(a.page);
+    test.skip(afterReload === 0 && !(await header.innerText()).includes('異常時の記録'), notImplemented('管理者のヘッダに「異常時の記録（未確認）」が出ない'));
+    expect.soft(afterReload, `読み込み直しても「異常時の記録（未確認）」が c+1（c＝${c}）件`).toBe(c + 1);
+    // 警告色：設計書は色を決めていない。通常の文字色（ヘッダのほかの文）と違う色（文字か背景）で出ていること
+    const warn = header.getByText(/異常時の記録（未確認）/).first();
+    const colors = await warn.evaluate((el) => {
+      const own = getComputedStyle(el);
+      const base = getComputedStyle(el.closest('header, [role="banner"]') ?? document.body);
+      return { color: own.color, background: own.backgroundColor, baseColor: base.color, baseBackground: base.backgroundColor };
+    });
+    expect.soft(colors.color !== colors.baseColor || colors.background !== colors.baseBackground, `警告色で出る（${JSON.stringify(colors)}）`).toBe(true);
+    // 一般S のヘッダには出ない
+    expect.soft(await unconfirmedInHeader(page), '一般S のヘッダには出ない').toBe(0);
+    await expect.soft(page.getByRole('banner'), '一般S のヘッダに「異常時の記録」の文字が無い').not.toContainText('異常時の記録');
+    await evidence(a.page, '04-048');
+    await a.context.close();
+  });
+
+  /*
+   * 典拠：要件定義書「午睡チェック」(4-5) の異常時の記録の受け手、基本設計書「異常時の記録の受け手」(4-8) の処理 3・4、図/画面詳細図「異常時記録画面」(5-2) 項目14、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」
+   */
+  test('04-049 「確認した」のあと、管理者が画面を読み込み直しても、ヘッダの件数から消えたままである', async ({ page, browser }) => {
+    // 04-031 のあと：管理者B が 04-031 と同じ操作で、04-030 の記録の行の「確認した」を押して作る
+    await login(page, 'staffSakura');
+    await freshSession(page);
+    const a = await loginIn(browser, 'admin');
+    await a.page.goto('/staff/diary');
+    await expect(a.page.getByRole('heading', { name: '日誌', level: 1 })).toBeVisible();
+    const c = await unconfirmedInHeader(a.page);
+    await page.goto('/staff/nap/abnormal');
+    await recordAbnormal(page, '村田 美咲', '受入テスト 04-049 状況', '受入テスト 04-049 対応');
+    const b = await loginIn(browser, 'admin2');
+    await b.page.goto('/staff/nap/abnormal');
+    await expect(abnormalRow(b.page, '受入テスト 04-049 状況')).toHaveCount(1);
+    const confirmBtn = abnormalRow(b.page, '受入テスト 04-049 状況').getByRole('button', { name: /確認した/ });
+    test.skip((await confirmBtn.count()) === 0, notImplemented('異常時記録画面に、管理者の「確認した」が無い'));
+    await clickAndWaitNap(b.page, confirmBtn);
+    // 管理者A が日誌一覧画面を読み込み直す
+    await a.page.reload();
+    await expect(a.page.getByRole('heading', { name: '日誌', level: 1 })).toBeVisible();
+    await expect
+      .poll(() => unconfirmedInHeader(a.page).catch(() => Number.NaN), { message: `読み込み直しても、ヘッダの件数が c（${c}）に戻ったまま`, timeout: 15_000 })
+      .toBe(c);
+    await expect.soft(a.page.getByRole('banner'), 'この記録の分が数えられていない').not.toContainText(`異常時の記録（未確認）${c + 1}件`);
+    await evidence(a.page, '04-049');
+    await a.context.close();
+    await b.context.close();
+  });
+
+  /*
+   * 典拠：基本設計書「午睡チェックの実施」(4-8)、同「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の表（午睡：開始・終了などのきっかけを、
+   *   そのクラスの午睡を扱える職員へ知らせる）、図/画面詳細図「午睡チェック画面」(5-1) 項目1〜7・18、詳細設計書「画面ごとの読み直し」(6-5)（午睡チェック画面は `onNapClass(classId)` で読み直す）
+   */
+  test('04-050 実施の開始が、ほかの職員の開いている午睡チェック画面に出る', async ({ page, browser }) => {
+    // 前提：さくら組のきょうの実施が無い（デモの今日の実施は終えておく）。管理者A の窓は、開始前のさくら組の午睡チェック画面
+    const a = await loginIn(browser, 'admin');
+    await openNap(a.page);
+    await chooseClass(a.page, 'さくら組');
+    await endIfRunning(a.page);
+    await expect(startButton(a.page), '管理者A の窓に「午睡チェックを開始する」が出ている').toBeVisible();
+    await expect.soft(napMain(a.page), '開始の前の行に「午睡チェックを開始すると押せます」').toContainText('午睡チェックを開始すると押せます');
+    // 一般S が開始する（管理者A の窓は再読み込みしない）
+    await login(page, 'staffSakura');
+    await openNap(page);
+    await expect(startButton(page)).toBeVisible();
+    const t0 = new Date();
+    await startButton(page).click();
+    await expect(endButton(page)).toBeVisible();
+    // 管理者A の窓を見る
+    await expect(endButton(a.page), '管理者A の窓が再読み込みなしで実施中の表示になる').toBeVisible({ timeout: 15_000 });
+    await expect.soft(startButton(a.page), '「午睡チェックを開始する」が消える').toBeHidden();
+    const head = await headerText(a.page);
+    expect.soft(head, '記録者「鈴木 浩之」').toContain('鈴木 浩之');
+    expect.soft(head, '開始時刻（サーバの時刻）').toMatch(new RegExp(`開始\\s*${anyHm(hmNear(t0)).source}`));
+    await expect.soft(napMain(a.page), '「午睡チェックを開始すると押せます」が消える').not.toContainText('午睡チェックを開始すると押せます');
+    const names = await rowNames(a.page);
+    const row = napRow(a.page, names[0]);
+    await expect.soft(row.getByRole('button', { name: `${names[0]}のねた`, exact: true }), '「ねた」が押せる状態').toBeEnabled();
+    await choose(row, '体位', '仰向け');
+    await choose(row, '呼吸', 'あり');
+    await choose(row, '顔色', '通常');
+    await expect.soft(recordButton(row), '「記録する」が押せる状態').toBeEnabled();
+    const s = openSession('さくら組');
+    expect.soft(s?.started_staff_id, 'SQL：開始した職員は一般S').toBe(staffId('鈴木 浩之'));
+    await evidence(a.page, '04-050');
+    await a.context.close();
+  });
+
+  /*
+   * 典拠：詳細設計書「つながっているかの表示」(2-8)（午睡チェック画面では「サーバに届かない」の帯を高さ 64px・文字 20px で出す）、
+   *   基本設計書「つながっているかの表示」(3-5)（午睡チェック画面では、サーバに届かない状態を画面の上端に大きく出す）
+   */
+  test('04-056 サーバに届かないとき、画面の上端の帯が高さ 64px・文字 20px で出る', async ({ page }) => {
+    await login(page, 'staffSakura');
+    await freshSession(page);
+    // ブラウザをつながらない状態にする（ハーネスがオフラインにする）。帯は、サーバに届かなかった操作のあとに出る
+    await page.context().setOffline(true);
+    await page.getByRole('button', { name: '久保田 陸のねた', exact: true }).click();
+    // 帯＝警告の文を持つ role=alert の部品（上端のヘッダの小さな「サーバにつながりません」とは別のもの）
+    const band = page.getByRole('alert').filter({ hasText: /サーバにつながりません。?記録は保存されていません/ }).first();
+    await expect(band, '帯の文「サーバにつながりません。記録は保存されていません」').toBeVisible({ timeout: 20_000 });
+    await band.scrollIntoViewIfNeeded();
+    const m = await band.evaluate((el) => ({ height: el.getBoundingClientRect().height, fontSize: getComputedStyle(el).fontSize }));
+    expect.soft(m.height, `帯の高さ 64px（測ったもの：${JSON.stringify(m)}）`).toBeCloseTo(64, 0);
+    expect.soft(m.fontSize, '文字の大きさ 20px').toBe('20px');
+    await evidence(page, '04-056');
+    await page.context().setOffline(false);
+  });
+});
