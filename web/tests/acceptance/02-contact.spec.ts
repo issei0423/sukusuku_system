@@ -2064,3 +2064,216 @@ test.describe('入力チェック：クラスのようす・写真', () => {
     await evidence(page, '02-I030');
   });
 });
+
+// =====================================================================
+// 保護者が画面を読み込み直しても、記録・園から・訂正・取り消しが同じに出る（2026-12-04 追加。Issue #501）
+// 「開いている画面への即時の反映（SSE）」で出たものが、読み直し（すべてを読み直す）でも同じに出ることを見る。
+// 1ケースごとに新しいデータベースにする（園からは園児・日に1件のため、同じ園児で何度も送れない）
+// =====================================================================
+test.describe('保護者が読み込み直しても出ている（記録・園から）', () => {
+  test.use({ serverScope: 'test' });
+
+  /** 保護者の窓を読み込み直し、連絡帳画面が読み込み終わるまで待つ */
+  async function reloadGuardian(g: Page) {
+    await g.reload();
+    await expect(g.getByRole('heading', { name: /の連絡帳$/, level: 1 })).toBeVisible();
+    await expect(gToday(g)).toBeVisible();
+  }
+
+  /**
+   * クラスのようすの欄（図/画面詳細図「連絡帳（クラス）画面」(8-1) 項目18）。
+   * 詳細設計書「本版で詳しくする範囲」(1-2) で次の版。画面に欄が無ければ未実施にする
+   */
+  async function classNoteBoxOrSkip(page: Page) {
+    const box = page.getByRole('textbox', { name: /クラスのようす/ });
+    await page.waitForTimeout(1_000);
+    if ((await box.count()) === 0) test.skip(true, CLASS_NOTE_NEXT);
+    await expect(box).toBeVisible();
+    return box;
+  }
+
+  /**
+   * 典拠：要件定義書「きょうのようす」(4-2-3)、基本設計書「食事の記録」(4-5)・「保護者へ届けるときの関所」(2-4) 段1、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）、
+   *   基本設計書「保護者の一日と保育士の一日」(2-3) の (2)（「記録した時点」は、サーバが記録を保存した時点）
+   */
+  test('02-062 食事の記録が、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await openClass(page);
+    const g = await guardianContact(browser, testInfo);
+    await page.getByRole('group', { name: '食事の区分' }).getByRole('button', { name: 'おやつ', exact: true }).click();
+    await page.getByRole('button', { name: `${TARO}のおやつをぜんぶ` }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const item = gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${T}\\s*おやつ\\s*ぜんぶ`) });
+    await expect(item, '読み込み直す前に、保護者Pの画面に出ている').toBeVisible();
+    const at = new RegExp(`(${T})\\s*おやつ\\s*ぜんぶ`).exec(await item.innerText())?.[1];
+    expect(at, '出た時刻').toBeTruthy();
+    await reloadGuardian(g);
+    await expect(gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${at}\\s*おやつ\\s*ぜんぶ`) }), '読み込み直しても、同じ時刻で出ている').toBeVisible();
+    await gToday(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-062');
+  });
+
+  /* 典拠：基本設計書「排せつ・体温の記録」(4-5)・「保護者へ届けるときの関所」(2-4) 段1、同「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」、同「保護者の一日と保育士の一日」(2-3) の (2) */
+  test('02-063 排せつの記録が、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await openClass(page);
+    const g = await guardianContact(browser, testInfo);
+    const pressedAt = new Date();
+    await page.getByRole('button', { name: `${TARO}の排せつ おしっこ` }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // 自分が押した時刻の行に絞る（デモのきょうの記録と見分ける）
+    const mine = minutesBetween(pressedAt, new Date());
+    const item = gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${mine}\\s*おしっこ`) });
+    await expect(item, '読み込み直す前に、保護者Pの画面に出ている').toBeVisible();
+    const at = new RegExp(`(${T})\\s*おしっこ`).exec(await item.innerText())?.[1];
+    expect(at, '出た時刻').toBeTruthy();
+    await reloadGuardian(g);
+    await expect(gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${at}\\s*おしっこ`) }), '読み込み直しても、同じ時刻で出ている').toBeVisible();
+    await gToday(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-063');
+  });
+
+  /* 典拠：要件定義書「判断を行わないことの担保」(7-1 No.5)、基本設計書「排せつ・体温の記録」(4-5)、同「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」、同「保護者の一日と保育士の一日」(2-3) の (2) */
+  test('02-064 体温の記録が、保護者が画面を読み込み直しても出ていて、判定の言葉が付かない', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await openClass(page);
+    const g = await guardianContact(browser, testInfo);
+    const pressedAt = new Date();
+    await page.getByRole('button', { name: `${TARO}の体温を記録する` }).click();
+    await page.getByRole('dialog', { name: `${TARO}の体温` }).getByRole('button', { name: '36.8', exact: true }).click();
+    const mine = minutesBetween(pressedAt, new Date());
+    const item = gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${mine}\\s*36\\.8℃`) });
+    await expect(item, '読み込み直す前に、保護者Pの画面に出ている').toBeVisible();
+    const at = new RegExp(`(${T})\\s*36\\.8℃`).exec(await item.innerText())?.[1];
+    expect(at, '出た時刻').toBeTruthy();
+    await reloadGuardian(g);
+    const after = gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${at}\\s*36\\.8℃`) });
+    await expect(after, '読み込み直しても、同じ時刻で出ている').toBeVisible();
+    expect(await after.innerText(), '判定の言葉が付かない').not.toMatch(JUDGE);
+    await gToday(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-064');
+  });
+
+  /*
+   * 典拠：要件定義書「きょうのようす」(4-2-3)、基本設計書「ねた・おきた」(4-8)・「保護者の一日と保育士の一日」(2-3) の (1)（午睡：「13:05 おひるね中」。常に添える文）と (2)、
+   *   同「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」
+   */
+  test('02-065 ねたの記録が、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    if (!(await ensureNapRunning(page))) test.skip(true, '夜中のため午睡チェックを開始できない（U-01）');
+    const g = await guardianContact(browser, testInfo);
+    const row = page.getByRole('region', { name: `${TARO}の午睡チェック` });
+    await row.getByRole('button', { name: `${TARO}のねた` }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const item = gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${T}\\s*おひるね中`) });
+    await expect(item, '読み込み直す前に、保護者Pの画面に出ている').toBeVisible();
+    await expect(gToday(g)).toContainText(NAP_NOTE);
+    const at = new RegExp(`(${T})\\s*おひるね中`).exec(await item.innerText())?.[1];
+    expect(at, '出た時刻').toBeTruthy();
+    await reloadGuardian(g);
+    await expect(gToday(g).getByRole('listitem').filter({ hasText: new RegExp(`${at}\\s*おひるね中`) }), '読み込み直しても、同じ時刻で出ている').toBeVisible();
+    await expect(gToday(g), '常に添える文').toContainText(NAP_NOTE);
+    await gToday(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-065');
+  });
+
+  /*
+   * 典拠：要件定義書「園から」(4-2-4)、基本設計書「園からのひとこと」(4-5)、詳細設計書「連絡帳画面（保護者）」(2-6 (5))、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」、同「保護者の一日と保育士の一日」(2-3) の (2)
+   */
+  test('02-066 園からが、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await openChild(page);
+    const g = await guardianContact(browser, testInfo);
+    await facility(page).getByRole('button', { name: '定型文' }).click();
+    const phrase = phraseButton(page);
+    const text = (await phrase.innerText()).trim();
+    await phrase.click();
+    await facility(page).getByRole('button', { name: '送る', exact: true }).click();
+    await expect(toast(page, '送りました。保護者が見られる状態です。')).toBeVisible();
+    await expect(facility(g), '読み込み直す前に、保護者Pの画面に出ている').toContainText(text);
+    await reloadGuardian(g);
+    await expect(facility(g)).toContainText(text);
+    await expect(facility(g), '送った職員の名前は出ない').not.toContainText(STAFF);
+    await facility(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-066');
+  });
+
+  /* 典拠：要件定義書「きょうのようす」(4-2-3)、基本設計書「クラスのようす」(4-5)・「送る時点の守り」(4-2)、同「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」、同「保護者の一日と保育士の一日」(2-3) の (2) */
+  test('02-067 クラスのようすが、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await openClass(page);
+    const g = await guardianContact(browser, testInfo);
+    const box = await classNoteBoxOrSkip(page);
+    await box.fill('園庭でしゃぼん玉をしました。');
+    await page.getByRole('main').getByRole('button', { name: '送る', exact: true }).click();
+    await expect(toast(page, /さくら組の \d+ 家庭に送りました/)).toBeVisible();
+    await expect(gToday(g), '読み込み直す前に、保護者Pの画面に出ている').toContainText('園庭でしゃぼん玉をしました。');
+    await reloadGuardian(g);
+    await expect(gToday(g)).toContainText('クラスのようす');
+    await expect(gToday(g)).toContainText('園庭でしゃぼん玉をしました。');
+    await gToday(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-067');
+  });
+
+  /*
+   * 典拠：基本設計書「園からのひとこと」(4-5)・「取り消し・訂正」(4-2)、詳細設計書「連絡帳画面（保護者）」(2-6 (5))、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」、同「保護者の一日と保育士の一日」(2-3) の (2)
+   */
+  test('02-068 園からの訂正が、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    const admin = await openWindow(browser, testInfo, 'admin');
+    await ensureKensaAoi(admin);
+    await login(page, 'staffSakura');
+    await openChild(page);
+    const g = await guardianContact(browser, testInfo);
+    // 02-017 と同じ操作で園からを送る
+    await facility(page).getByRole('button', { name: '定型文' }).click();
+    await phraseButton(page).click();
+    await facility(page).getByRole('button', { name: '送る', exact: true }).click();
+    await expect(toast(page, '送りました。保護者が見られる状態です。')).toBeVisible();
+    // 02-028 と同じ操作で直す
+    await facility(page).getByRole('button', { name: '直す', exact: true }).click();
+    const box = facility(page).getByRole('textbox');
+    const current = await box.inputValue();
+    await box.fill(`${current}${KENSA.name}さんとも遊びました。`);
+    await facility(page).getByRole('button', { name: '直して送る' }).click();
+    await expect(nameCheckDialog(page)).toContainText(KENSA.name);
+    await nameCheckDialog(page).getByRole('button', { name: 'このまま送る' }).click();
+    await expect(facility(g), '読み込み直す前に、保護者Pの画面に出ている').toContainText(`${KENSA.name}さんとも遊びました。`);
+    await expect(facility(g)).toContainText(new RegExp(`訂正しました（${T}）`));
+    await reloadGuardian(g);
+    await expect(facility(g)).toContainText(current);
+    await expect(facility(g)).toContainText(`${KENSA.name}さんとも遊びました。`);
+    await expect(facility(g)).toContainText(new RegExp(`訂正しました（${T}）`));
+    await facility(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-068');
+  });
+
+  /*
+   * 典拠：基本設計書「園からのひとこと」(4-5)・「取り消し・訂正」(4-2)、図/画面詳細図「連絡帳画面（保護者）」(8-3) 項目17、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の SSE の処理 4 と「タブを前に出した・開き直した」、同「保護者の一日と保育士の一日」(2-3) の (2)
+   */
+  test('02-069 園からの取り消しが、保護者が画面を読み込み直しても消えたままである', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await openChild(page);
+    const g = await guardianContact(browser, testInfo);
+    // 02-017 と同じ操作で園からを送る
+    await facility(page).getByRole('button', { name: '定型文' }).click();
+    const phrase = phraseButton(page);
+    const text = (await phrase.innerText()).trim();
+    await phrase.click();
+    await facility(page).getByRole('button', { name: '送る', exact: true }).click();
+    await expect(toast(page, '送りました。保護者が見られる状態です。')).toBeVisible();
+    await expect(facility(g)).toContainText(text);
+    // 02-051 と同じ操作で取り消す
+    await facility(page).getByRole('button', { name: '取り消す', exact: true }).click();
+    await page.getByRole('dialog', { name: 'この記録を取り消しますか' }).getByRole('button', { name: '取り消す' }).click();
+    await expect(facility(g), '読み込み直す前に、保護者Pの画面が「まだ届いていません」').toContainText('まだ届いていません');
+    await reloadGuardian(g);
+    await expect(facility(g)).toContainText('まだ届いていません');
+    await expect(facility(g), '取り消した文は出ない').not.toContainText(text);
+    await facility(g).scrollIntoViewIfNeeded();
+    await evidence(g, '02-069');
+  });
+});
