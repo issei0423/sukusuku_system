@@ -165,6 +165,13 @@ export default function StaffLayout() {
         <button onClick={onLogout}><LogoutIcon />ログアウト</button>
       </header>
 
+      {/*
+        サーバに届かないときの帯。午睡チェック画面では大きく出す（詳細設計書「つながっているかの表示」(2-8)）。
+        本文（.main）の中に置くと本文といっしょに送られ、下へ送ったあとに届かなくなると見えている範囲の外に出る（GitHub Issue #505）。
+        そのため、ヘッダのすぐ下の、送らない場所に置く（本文の枠の外なので、上に止めたタイマーや見出しとも重ならず、フォーカスも覆わない）
+      */}
+      <ConnectionBanner audience="staff" large={pathname.startsWith('/staff/nap')} />
+
       <div className="staff-body">
         <nav className="sidenav" aria-label="職員メニュー">
           {NAV.map((n) => (
@@ -197,8 +204,6 @@ export default function StaffLayout() {
           {isAdmin && <div className="sidenav-hint">↕ メニューはスクロールできます</div>}
         </nav>
         <main className="main" id="staff-main" tabIndex={-1}>
-          {/* サーバに届かないときの帯。午睡チェック画面では大きく出す（詳細設計書「つながっているかの表示」(2-8)） */}
-          <ConnectionBanner audience="staff" large={pathname.startsWith('/staff/nap')} />
           {/*
             担当クラスの無い一般（フリー）は、全クラスを閲覧のみで見られる。ただし午睡チェックは、どのクラスでも開始・記録ができる
             （GitHub Issue #437、2026-12-04 持ち主の判断）。そのほかの記録の作成・編集はできない。

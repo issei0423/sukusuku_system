@@ -357,6 +357,13 @@ export default function GuardianLayout() {
         </ConfirmDialog>
       )}
 
+      {/*
+        知らせが切れている・サーバに届かないときの帯（詳細設計書「つながっているかの表示」(2-8)）。
+        本文の中に置くと本文といっしょに送られ、見えている範囲の外に出る（GitHub Issue #505）ので、ヘッダのすぐ下に置く。
+        本文の枠を送る幅は枠の外なので動かず、ページ全体を送る PC の幅（1024px 以上）は、ヘッダの下に止める（styles/app.css）
+      */}
+      <ConnectionBanner audience="guardian" />
+
       <div className="guardian-body">
         {/* PC の幅で常に出すメニュー（下のタブの4つの行き先と、メニューの項目）。スマートフォン・タブレットの幅では CSS で隠し、下のタブと上のメニューから開く */}
         <nav className="guardian-sidebar" aria-label="メニュー">
@@ -373,8 +380,6 @@ export default function GuardianLayout() {
           <button className="btn-block" onClick={onLogout}><LogoutIcon />ログアウト</button>
         </nav>
         <main className="guardian-main" tabIndex={-1}>
-          {/* 知らせが切れている・サーバに届かないときの帯（詳細設計書「つながっているかの表示」(2-8)） */}
-          <ConnectionBanner audience="guardian" />
           <UnsavedInputContext.Provider value={unsaved.report}>
             <GuardianChildContext.Provider value={childContext}>
               {/* 画面の例外で真っ白にしない。画面を移ったら受け皿を作り直す */}
