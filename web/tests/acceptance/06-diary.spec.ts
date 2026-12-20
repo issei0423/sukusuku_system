@@ -11,7 +11,7 @@
  * - 設計書の細かい見え方は expect.soft で見る（違っても先へ進み、違ったところをまとめて NG に出す）
  * - 【12-1】の項目は、画面に機能が無ければ未実施（実装対象の外）、あれば設計書の期待で OK か NG にする（rules.md）
  */
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import { ACCOUNTS, evidence, expect, jstToday, login, test } from './harness';
 import {
   api,
@@ -2495,3 +2495,276 @@ test.describe('入力チェック（写真・一覧）', () => {
 function maxDiaryId(): number {
   return Number(sqlOne<{ m: number }>('SELECT COALESCE(MAX(diary_id),0) AS m FROM t_diary')?.m ?? 0);
 }
+
+// =====================================================================
+// 読み込み直しても残る・開いている画面へ出る・保護者への共有（2026-12-04 に足したケース。D0406）
+// =====================================================================
+
+/** 職員ダッシュボードを読み込み直し、項目の行が出るまで待つ */
+async function reloadDashboard(page: Page) {
+  await page.reload();
+  await expect(mainOf(page).getByRole('heading', { name: 'ダッシュボード', level: 1 })).toBeVisible();
+  await expect(mainOf(page).getByRole('row').nth(1)).toBeVisible();
+}
+
+/** 保護者の窓：メニューを開いて「園からの日誌」へ移る（図/画面詳細図「保護者（スマートフォン）」(1-2) 項目1・20）。メニューは「閉じる」で閉じる */
+async function openGuardianDiary(page: Page) {
+  const link = page.getByRole('link', { name: '園からの日誌', exact: true });
+  if (!(await link.isVisible().catch(() => false))) await page.getByRole('button', { name: /メニュー/ }).first().click();
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page.getByRole('heading', { name: '園からの日誌', level: 1 }).or(mainOf(page).getByText('園からの日誌').first()).first()).toBeVisible();
+}
+
+/** 一般S：個人日誌（太郎）を「保護者へ共有する」を選んで下書き保存 → 申請する。日誌のIDを返す（図/画面詳細図「日誌作成・編集画面」(3-2) 項目29） */
+async function applySharedDiary(page: Page, body: string): Promise<number> {
+  await newDiary(page);
+  const main = mainOf(page);
+  await childSelect(page).selectOption({ label: TARO });
+  await bodyBox(page).fill(body);
+  await main.getByRole('checkbox', { name: /保護者へ共有する/ }).check();
+  await saveDraft(page);
+  await expect(toast(page, /保存/)).toBeVisible();
+  await confirmAndApply(page);
+  const [d] = diariesLike(body);
+  expect(d, `SQL：日誌の行（${body}）`).toBeTruthy();
+  return d.diary_id;
+}
+
+/** 行の、色に関わる見た目（その行と、状態の文字を含む部品とその中身）。状態ごとの色分けを比べるのに使う */
+async function colorSignature(row: Locator, status: string): Promise<string> {
+  return row.evaluate((tr, word) => {
+    const pick = (el: Element) => {
+      const s = getComputedStyle(el);
+      return `${s.color}|${s.backgroundColor}|${s.borderTopColor}`;
+    };
+    const cells = [...tr.querySelectorAll('td')].filter((td) => (td.textContent ?? '').includes(word));
+    const parts = [pick(tr)];
+    for (const td of cells) {
+      parts.push(pick(td));
+      for (const d of td.querySelectorAll('*')) parts.push(pick(d));
+    }
+    return parts.join(' ; ');
+  }, status);
+}
+
+test.describe('読み込み直しと開いている画面への反映（日誌）', () => {
+  /*
+   * 典拠：要件定義書「日誌システム」(4-3) の機能の表（申請：申請は管理者へ通知する）、基本設計書「日誌の作成から承認まで」(4-6) の処理5〜7、
+   *   図/画面詳細図「職員ダッシュボード」(2-6) 項目8 と注記、基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の処理 4
+   *   （画面は知らせを受けて既存の API で読み直す）と、つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）
+   */
+  test('06-049 申請が、管理者が画面を読み込み直しても、承認待ちの件数に残っている', async ({ page, browser }) => {
+    const today = jstToday();
+    // 06-003 のあと：一般S が 06-003 と同じ操作で、06-002 の日誌を申請して作る
+    await login(page, 'staffSakura');
+    const id = await createDiary(page, { type: '1', child: TARO, body: '受入テスト 06-002 下書き' }, today);
+    const admin = await openWindow(browser, 'admin');
+    await gotoDashboard(admin);
+    const pendingBefore = await dashPendingCount(admin);
+    const headBefore = await headerCount(admin);
+    await openDiary(page, id);
+    await confirmAndApply(page);
+    await expect.soft(listRow(page, id), '行の状態が「申請中」').toContainText('申請中');
+    // 管理者A が職員ダッシュボードを読み込み直す
+    await reloadDashboard(admin);
+    await expect
+      .poll(() => dashPendingCount(admin), { message: `読み込み直しても「承認待ちの日誌」が控えた件数（${pendingBefore}）より1つ多い`, timeout: 15_000 })
+      .toBe((pendingBefore ?? 0) + 1);
+    await expect
+      .poll(() => headerCount(admin), { message: `読み込み直しても、ヘッダの通知の件数が控えた件数（${headBefore}）より1つ多い`, timeout: 15_000 })
+      .toBe(headBefore + 1);
+    expect.soft(diaryById(id)?.status, "SQL：status＝'2'").toBe('2');
+    await evidence(admin, '06-049');
+  });
+
+  /*
+   * 典拠：要件定義書「日誌システム」(4-3) の機能の表（申請の取り下げ）、基本設計書「申請の取り下げ」(4-6)、図/画面詳細図「承認待ち一覧画面（管理者）」(3-4) の注記（取り下げられた日誌はこの一覧から消える）、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）
+   */
+  test('06-050 申請の取り下げが、管理者が画面を読み込み直しても、承認待ちから消えたままである', async ({ page, browser }) => {
+    const today = jstToday();
+    // 06-011 のあと：一般S が 06-011 と同じ操作で、「06-011 取り下げ」の行の「申請を取り下げる」→ ダイアログで「取り下げる」を押して作る。一般M が「06-011 村田の申請」を申請してある
+    await login(page, 'staffSakura');
+    const mine = await createDiary(page, { type: '1', child: TARO, body: '受入テスト 06-011 取り下げ', status: '2' }, today);
+    const m = await openMurata(browser);
+    const other = await createDiary(m, { type: '1', child: MISAKI, body: '受入テスト 06-011 村田の申請', status: '2' }, today);
+    const admin = await openWindow(browser, 'admin');
+    await gotoPending(admin);
+    await expect(pendingLink(admin, mine)).toBeVisible();
+    await gotoList(page);
+    await listRow(page, mine).getByRole('button', { name: '申請を取り下げる' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '取り下げる' }).click();
+    await expect(toast(page, '申請を取り下げました。下書きに戻っています')).toBeVisible();
+    // 管理者A が承認待ち一覧画面を読み込み直す
+    await admin.reload();
+    await expect(pendingLink(admin, other), '「06-011 村田の申請」の行は出ている').toBeVisible({ timeout: 15_000 });
+    await expect.soft(pendingLink(admin, mine), '「06-011 取り下げ」の行が出ていない').toHaveCount(0);
+    await expect.soft(mainOf(admin), '承認待ち一覧画面に「06-011 取り下げ」の文字が無い').not.toContainText('受入テスト 06-011 取り下げ');
+    expect.soft(diaryById(mine)?.status, "SQL：status＝'1'").toBe('1');
+    await evidence(admin, '06-050');
+  });
+
+  /*
+   * 典拠：要件定義書「日誌システム」(4-3) の機能の表（クラスのようすへの引き写し）、基本設計書「クラスのようすへの引き写し」(4-6)・「クラスのようす」(4-5)・「保護者へ届けるときの関所」(2-4) の (1) 段2、
+   *   基本設計書「リアルタイムの反映と通知」(4-10) の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）
+   */
+  test('06-051 クラス日誌から写したクラスのようすが、保護者が画面を読み込み直しても出ている', async ({ page, browser }) => {
+    const line1 = '受入テスト 06-034 きょうは園庭で砂遊びをしました。';
+    const line2 = '受入テスト 06-034 園内向けのメモ';
+    // 06-034 の送信のあと：一般S が 06-034 と同じ操作で、クラス日誌の本文の1行目だけを「クラスのようすへ写す」で写して「送る」を押して作る
+    await login(page, 'staffSakura');
+    await newDiary(page);
+    await mainOf(page).getByRole('radio', { name: 'クラス日誌' }).check();
+    await bodyBox(page).fill(`${line1}\n${line2}`);
+    await saveDraft(page);
+    await expect(toast(page, /保存/)).toBeVisible();
+    await bodyBox(page).evaluate((el, n) => (el as HTMLTextAreaElement).setSelectionRange(0, n), line1.length);
+    const copy = mainOf(page).getByRole('button', { name: /クラスのようすへ(写す|引き写す)/ });
+    // 画面に「クラスのようすへ写す」が無ければ、実装対象の外（06-034 と同じ）。無かった画面を証跡に残す
+    if (!(await copy.isVisible().catch(() => false))) await evidence(page, '06-051');
+    test.skip(!(await copy.isVisible().catch(() => false)), CLASS_NOTE_NEXT);
+    const g = await guardianWindows(browser, 'guardian', TARO);
+    await copy.click();
+    await expect(page.getByRole('heading', { name: /連絡帳/, level: 1 })).toBeVisible();
+    await mainOf(page).getByRole('button', { name: /^送る/ }).first().click();
+    await expect.poll(async () => (await g.contact.locator('body').innerText()).includes(line1), { message: '送ると保護者の画面に出る（読み込み直す前）', timeout: 10_000 }).toBe(true);
+    // 保護者N が連絡帳画面（太郎・きょう）を読み込み直す
+    await g.contact.reload();
+    await expect(g.contact.getByText(line1).first(), '読み込み直しても、クラスのようすとして1行目の文が出ている').toBeVisible({ timeout: 15_000 });
+    expect.soft(await g.contact.locator('body').innerText(), '2行目の園内向けのメモは出ていない').not.toContain(line2);
+    await evidence(g.contact, '06-051');
+  });
+
+  /*
+   * 典拠：基本設計書「日誌の作成から承認まで」(4-6) の処理9（承認なら…作成者へ知らせる）・「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の表
+   *   （日誌：その日誌を読める職員へ知らせる。きっかけに承認）、要件定義書「日誌システム」(4-3) の機能の表（確認・承認：結果は作成者へ通知する）、図/画面詳細図「日誌一覧画面」(3-1) 項目7（一覧の状態）
+   */
+  test('06-052 承認が、作成者の開いている日誌一覧画面に出る', async ({ page, browser }) => {
+    const today = jstToday();
+    // 窓1 一般S：日誌一覧画面（06-003 の日誌の行が「申請中」で出ている）を開いたままにする
+    await login(page, 'staffSakura');
+    const id = await createDiary(page, { type: '1', child: TARO, body: '受入テスト 06-002 下書き', status: '2' }, today);
+    await gotoList(page);
+    await expect.soft(listRow(page, id), '窓1：行の状態が「申請中」').toContainText('申請中');
+    // 窓2 管理者A：06-003 の行の「承認へ」→「承認する」
+    const admin = await openWindow(browser, 'admin');
+    await gotoPending(admin);
+    await pendingLink(admin, id).click();
+    await expect(admin.getByRole('heading', { name: '日誌の承認', level: 1 })).toBeVisible();
+    await mainOf(admin).getByRole('button', { name: '承認する' }).click();
+    await expect(admin.getByRole('heading', { name: '承認待ち', level: 1 })).toBeVisible();
+    expect(diaryById(id)?.status, "SQL：status＝'3'").toBe('3');
+    // 窓1：再読み込みせずに、状態が「申請中」から「承認済」になる
+    await expect.poll(async () => (await listRow(page, id).innerText()).replace(/\s+/g, ' '), { message: '窓1：再読み込みせずに状態が「承認済」になる', timeout: 10_000 }).toMatch(/承認済/);
+    await expect.soft(listRow(page, id), '「申請中」は消える').not.toContainText('申請中');
+    await evidence(page, '06-052');
+  });
+
+  /*
+   * 典拠：基本設計書「承認の取り消し」(4-6) の処理3・4（作成者へ知らせる。作成者の一覧に差し戻しとして出る）、詳細設計書「日誌」(4-13) の (5)（知らせ `diary`：作成者の一覧とダッシュボードの「差し戻された日誌」が読み直す）、
+   *   図/画面詳細図「日誌一覧画面」(3-1) 項目7、「日誌作成・編集画面」(3-2) 項目27
+   */
+  test('06-053 承認の取り消しが、作成者の開いている日誌一覧画面に出る', async ({ page, browser }) => {
+    const today = jstToday();
+    // 06-016 のあと：管理者A がクラス日誌を作成 → 一般S が申請 → 管理者A が承認（06-017 と同じ前提）。比べる行として、管理者A の下書きをもう1件
+    await login(page, 'admin');
+    const id = await createDiary(page, { type: '2', className: 'さくら組', body: '受入テスト 06-016' }, today);
+    const draft = await createDiary(page, { type: '2', className: 'さくら組', body: '受入テスト 06-053 下書き' }, today);
+    const s = await openWindow(browser, 'staffSakura');
+    await applyDiary(s, id);
+    await approveDiary(page, id);
+    // 窓1 管理者A（作成者）：日誌一覧画面（06-016 の日誌の行が「承認済」で出ている）を開いたままにする
+    await gotoList(page);
+    await expect.soft(listRow(page, id), '窓1：行の状態が「承認済」').toContainText('承認済');
+    const approvedSig = await colorSignature(listRow(page, id), '承認済');
+    const draftSig = await colorSignature(listRow(page, draft), '下書き');
+    // 窓2 管理者B：06-016 の日誌を開き「承認を取り消して差し戻す」→ 理由を入れて「取り消して差し戻す」
+    const b = await openWindow(browser, 'admin2');
+    await openDiary(b, id);
+    await mainOf(b).getByRole('button', { name: '承認を取り消して差し戻す' }).click();
+    const dialog = b.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: /理由/ }).fill('受入テスト 06-053 記録日の誤り');
+    await dialog.getByRole('button', { name: '取り消して差し戻す' }).click();
+    await expect(toast(b, '承認を取り消し、差し戻しました。')).toBeVisible();
+    expect(diaryById(id)?.status, "SQL：status＝'4'").toBe('4');
+    // 窓1：再読み込みせずに、状態が「承認済」から「差し戻し」になる
+    await expect.poll(async () => (await listRow(page, id).innerText()).replace(/\s+/g, ' '), { message: '窓1：再読み込みせずに状態が「差し戻し」になる', timeout: 10_000 }).toMatch(/差し戻し/);
+    await expect.soft(listRow(page, id), '「承認済」は消える').not.toContainText('承認済');
+    const returnedSig = await colorSignature(listRow(page, id), '差し戻し');
+    expect.soft(returnedSig, '差し戻しの行の色が、承認済の行と違う').not.toBe(approvedSig);
+    expect.soft(returnedSig, '差し戻しの行の色が、下書きの行と違う').not.toBe(draftSig);
+    await evidence(page, '06-053');
+  });
+
+  /*
+   * 典拠：要件定義書「日誌システム」(4-3) の機能の表（確認・承認：共有を選んだ個人日誌は、承認すると保護者が読めるようになる）、基本設計書「保護者への共有」(4-6)・「日誌の作成から承認まで」(4-6) の処理9
+   *   （共有を選んだ個人日誌は、この時点からその園児の保護者が読める）、図/画面詳細図「園からの日誌画面（保護者・スマートフォン）」(3-7) 項目2 と注記、「日誌承認画面（管理者）」(3-5) 項目8、
+   *   「日誌作成・編集画面」(3-2) 項目29
+   */
+  test('06-054 共有を選んだ個人日誌を管理者が承認すると、保護者が開いたときに読める', async ({ page, browser }) => {
+    const body = '受入テスト 06-054 砂場で山を作りました';
+    // 一般S：個人日誌（太郎）で「保護者へ共有する」を選んで下書き保存 → 申請
+    await login(page, 'staffSakura');
+    const id = await applySharedDiary(page, body);
+    // 管理者A：承認待ち一覧画面でその行の「承認へ」→「承認して保護者へ共有する」
+    const admin = await openWindow(browser, 'admin');
+    await gotoPending(admin);
+    await pendingLink(admin, id).click();
+    await expect(admin.getByRole('heading', { name: '日誌の承認', level: 1 })).toBeVisible();
+    const approve = mainOf(admin).getByRole('button', { name: '承認して保護者へ共有する' });
+    await expect.soft(approve, '日誌承認画面のボタンの表示名が「承認して保護者へ共有する」').toBeVisible();
+    await expect.soft(mainOf(admin).getByRole('button', { name: '承認する', exact: true }), '「承認する」の名前のままではない').toHaveCount(0);
+    await approve.click();
+    await expect.soft(admin.getByRole('dialog'), '確認のダイアログを挟まない').toHaveCount(0);
+    await expect(admin.getByRole('heading', { name: '承認待ち', level: 1 }), '承認される（承認待ち一覧画面へ戻る）').toBeVisible();
+    expect.soft(diaryById(id)?.status, "SQL：status＝'3'").toBe('3');
+    // 保護者N：保護者のメニューの「園からの日誌」を開く
+    const g = await newWindow(browser, true);
+    await login(g.page, 'guardian');
+    await openGuardianDiary(g.page);
+    const gm = mainOf(g.page);
+    await expect(gm, '本文が出る').toContainText(body, { timeout: 15_000 });
+    const [y, mo, d] = jstToday().split('-').map(Number);
+    await expect.soft(gm, '記録日が出る').toContainText(new RegExp(`${y}[/年]\\s*0?${mo}[/月]\\s*0?${d}`));
+    await expect.soft(gm, '職員の名前・承認した人は出ない').not.toContainText(/鈴木|西田 拓也|遠藤 直人|村田 真一/);
+    await expect.soft(gm, '差し戻しの理由は出ない').not.toContainText('差し戻');
+    await expect.soft(gm.getByRole('img'), '写真は出ない').toHaveCount(0);
+    await evidence(g.page, '06-054');
+  });
+
+  /*
+   * 典拠：基本設計書「保護者への共有」(4-6)（共有したことを保護者の画面へ即時に知らせる仕組み（SSE・Web Push）は置かない。保護者が画面を開いたときに読む）・「リアルタイムの反映と通知」(4-10) の
+   *   「開いている画面への即時の反映（SSE）」の表（日誌：保護者へは送らない）、図/画面詳細図「園からの日誌画面（保護者・スマートフォン）」(3-7) の注記（共有したことを開いている画面へ即時に知らせることはしない。開いたときに読む）
+   */
+  test('06-055 共有を選んだ個人日誌の承認は、開いている保護者の画面へ即時には出ない', async ({ page, browser }) => {
+    const body = '受入テスト 06-055 砂場で山を作りました';
+    // 窓1：一般S が個人日誌（太郎）を「保護者へ共有する」を選んで申請しておく
+    await login(page, 'staffSakura');
+    const id = await applySharedDiary(page, body);
+    // 窓2 保護者N：園からの日誌画面を開いたままにする（再読み込みを押さない）。【知らせ見張り】
+    const g = await newWindow(browser, true);
+    await watchEvents(g.context);
+    await login(g.page, 'guardian');
+    await openGuardianDiary(g.page);
+    const gm = mainOf(g.page);
+    await expect(gm, '承認の前は「共有された日誌はまだありません。」が出ている').toContainText('共有された日誌はまだありません。', { timeout: 15_000 });
+    // 窓1：管理者A が承認する
+    const admin = await openWindow(browser, 'admin');
+    await approveDiary(admin, id);
+    expect(diaryById(id)?.status, "SQL：status＝'3'").toBe('3');
+    // 窓2 を見る：5秒待っても変わらない（即時に出る目安は3秒以内）
+    await g.page.waitForTimeout(5_000);
+    await expect.soft(gm, '①再読み込みを押さないかぎり「共有された日誌はまだありません。」のまま').toContainText('共有された日誌はまだありません。');
+    await expect.soft(gm, '①日誌の本文は出ていない').not.toContainText(body);
+    expect.soft(await eventsSeen(g.page), '②窓2 の知らせに diary の種類が来ない').not.toContain('diary');
+    // 窓2 を読み込み直す
+    await g.page.reload();
+    await expect.soft(mainOf(g.page), '③読み込み直すと日誌の本文が出る').toContainText(body, { timeout: 15_000 });
+    const [y, mo, d] = jstToday().split('-').map(Number);
+    await expect.soft(mainOf(g.page), '③記録日が出る').toContainText(new RegExp(`${y}[/年]\\s*0?${mo}[/月]\\s*0?${d}`));
+    await evidence(g.page, '06-055');
+  });
+});
