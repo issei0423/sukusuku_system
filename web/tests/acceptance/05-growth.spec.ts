@@ -854,6 +854,33 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     await g.context.close();
   });
 
+  test('05-044 身体測定の上書きが、保護者が画面を読み込み直しても出ている', async ({ page, browser, playwright }) => {
+    // 典拠：要件定義書「成長の記録への引き渡し」(4-6-5)（上書きした時点で届く）・「品質要求一覧」(7-1 No.5)、基本設計書「成長グラフの表示」(4-9)（基準値との比較による判定・警告は行わない）、
+    //       図/画面詳細図「成長の記録画面（保護者・スマートフォン）」(6-6) 項目6・9、基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」
+    test.setTimeout(150_000);
+    const c = await createChildren(playwright, ['B']);
+    const g = await family(browser, playwright, c.B, 'B');
+    await login(page, 'staffSakura');
+    await openPhysical(page);
+    // 05-025 のあと：2026-02-27 と 2026-02-28 を登録し、保護者の窓を開いてから、2026-02-28 を 150.0・7.10 で上書きする
+    await registerPhysical(page, c.B.name, '2026-02-27', '65.0', '7.00');
+    await registerPhysical(page, c.B.name, '2026-02-28', '65.5', '7.10');
+    await openGrowthFromHome(g.page, c.B.name);
+    await registerPhysical(page, c.B.name, '2026-02-28', '150.0', '7.10');
+    const row = () => growthBody(g.page).getByRole('row').filter({ hasText: md('2026-02-28') });
+    await expect(row(), '読み込み直す前に、保護者Bの画面に出ている').toContainText('150.0cm', { timeout: 10_000 });
+    await g.page.reload();
+    await expect(g.page.getByRole('heading', { name: `${c.B.name}の成長の記録`, level: 1 })).toBeVisible();
+    await expect(row(), '読み込み直しても、2026-02-28 の行が 150.0cm').toContainText('150.0cm', { timeout: 10_000 });
+    await expect.soft(row()).toContainText('7.10kg');
+    await expect.soft(row()).toContainText('きょう');
+    expect.soft(judgementWords((await growthBody(g.page).innerText()).replace(/\s+/g, ' '), BODY_JUDGEMENT_WORDS), '判定の言葉が出ない').toEqual([]);
+    const color = async (needle: string) => growthBody(g.page).getByRole('row').filter({ hasText: needle }).first().evaluate((el) => getComputedStyle(el).color + '|' + getComputedStyle(el).backgroundColor);
+    expect.soft(await color('150.0cm'), '範囲外の行も、ほかの行と同じ見た目（警告の色が付かない）').toBe(await color('65.0cm'));
+    await evidence(g.page, '05-044');
+    await g.context.close();
+  });
+
   test('05-026 実施状況は年月で数える', async ({ page, playwright }) => {
     // 典拠：要件定義書「身体測定の実施状況の確認」(4-6-4)・「測定回の単位」(4-6-4)、基本設計書「身体測定の記録」(4-9) の処理 1、図/画面詳細図「身体記録画面」(6-4) 項目2〜4
     const T = jstToday();
@@ -1075,6 +1102,38 @@ test.describe('シート05 発達チェック・身体測定・成長の記録',
     const rows = physicalOf(c.A.id).filter((r) => r.measured_on === '2026-05-19');
     expect.soft(rows.map((r) => Number(r.is_deleted))).toEqual([1, 0]);
     expect.soft(opLogsSince(log0).some((l) => l.function_type === '5' && l.operation_type === '4'), '操作ログ 5・4').toBe(true);
+    await g.context.close();
+  });
+
+  test('05-045 身体測定の削除が、保護者が画面を読み込み直しても消えたままである', async ({ page, browser, playwright }) => {
+    // 典拠：基本設計書「身体測定の記録」(4-9)（削除すると成長の記録からも消える）、図/画面詳細図「身体記録画面」(6-4) 項目14、詳細設計書「成長の記録に届くもの」(3-7)、
+    //       基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の処理 4 と、つなぎ直す場面の表の「タブを前に出した・開き直した」
+    test.setTimeout(150_000);
+    const c = await createChildren(playwright, ['A']);
+    const k = await loginIn(browser, 'staffHimawari');
+    await physA(k.page, c.A);
+    await k.context.close();
+    const g = await family(browser, playwright, c.A, 'A');
+    await openGrowthFromHome(g.page, c.A.name);
+    const gone = () => growthBody(g.page).getByRole('row').filter({ hasText: md('2026-05-19') });
+    await expect(gone(), '削除する前は、保護者Aの画面に 2026-05-19 の行がある').toHaveCount(1);
+    await login(page, 'admin');
+    await openPhysical(page, 'ひまわり組');
+    await selectPhysChild(page, c.A.name);
+    // 05-033 と同じ操作で削除する（もう一度の登録はしない）
+    const del = historyRow(page, '2026-05-19').getByRole('button', { name: /削除/ });
+    await expect(del, '過去の記録の行に「削除」').toBeVisible();
+    await del.click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg, '削除の前に確認ダイアログ').toBeVisible();
+    await dlg.getByRole('button', { name: /削除/ }).last().click();
+    await expect(historyRow(page, '2026-05-19')).toHaveCount(0);
+    await expect(gone(), '読み込み直す前に、保護者Aの画面から行が消えている').toHaveCount(0, { timeout: 10_000 });
+    await g.page.reload();
+    await expect(g.page.getByRole('heading', { name: `${c.A.name}の成長の記録`, level: 1 })).toBeVisible();
+    await expect(growthBody(g.page).getByRole('row').filter({ hasText: md('2026-05-20') }), '読み込みを終えた（ほかの行は出ている）').toHaveCount(1, { timeout: 10_000 });
+    await expect(gone(), '読み込み直しても、2026-05-19 の行は出ない').toHaveCount(0);
+    await evidence(g.page, '05-045');
     await g.context.close();
   });
 
