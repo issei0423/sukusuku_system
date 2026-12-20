@@ -2372,3 +2372,292 @@ test.describe('入力チェック：チャットの添付', () => {
   });
 });
 
+
+// =====================================================================
+// 読み込み直しても出ている（基本設計書「リアルタイムの反映と通知」(4-10) の「つなぎ直す場面」の表「タブを前に出した・開き直した」）
+// =====================================================================
+
+/*
+ * 03-051〜03-061：元のケース（03-006・03-011・03-012・03-013・03-017・03-019・03-022・03-029・03-030・03-033・03-044）と同じ操作で作った状態を、
+ * 見る側の窓を読み込み直して確かめる。典拠：基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の処理 4
+ * （画面は知らせを受けて既存の API で読み直す）と、つなぎ直す場面の表の「タブを前に出した・開き直した」（すべてを読み直す）
+ * 前提は、ケースの中で同じ手順で作る（シート03「このシートに共通の前提」）。読み直すのは、操作が終わって相手の窓に出たあと
+ */
+
+/** 職員の窓を読み込み直し、チャット画面（職員）に戻る（読み直すと、選んでいたチャンネルは外れる） */
+async function staffReload(page: Page) {
+  await page.reload();
+  await H.staffChat(page);
+}
+
+/** 保護者の窓を読み込み直し、チャット画面（保護者）のチャンネル一覧に戻る */
+async function guardianReload(g: Page) {
+  await g.reload();
+  await H.guardianChat(g);
+}
+
+test.describe('読み込み直しても出ている', () => {
+  /* 典拠：基本設計書「メッセージの送受信」(4-7) 処理6、同「個人チャットの運用（未対応の管理）」(4-7)、同 (4-10) の処理 4 と「タブを前に出した・開き直した」 */
+  test('03-051 保護者が個人チャットに送った本文が、職員が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    // 前提：対応済みにしておく（03-006 と同じ）
+    const done = page.getByRole('main').getByRole('button', { name: '対応済みにする' });
+    if (await done.isVisible().catch(() => false)) await done.click();
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await guardianOpenTaro(g);
+    const body = '受入テスト 03-051 村田 美咲さんのことで';
+    await H.sendUi(g, body);
+    await expect(H.msgText(g, body)).toBeVisible();
+    await expect(H.msgText(page, body), '前提：職員の窓に出ている（読み直す前）').toBeVisible(LIVE);
+
+    await staffReload(page);
+    await H.openChannel(page, `${TARO}の園とのやりとり`);
+    await expect(H.msgText(page, body), '読み込み直しても本文が出ている').toBeVisible();
+    const bubble = bubbleWith(page, body, '西田');
+    const text = await fullText(bubble);
+    expect.soft(text, '送信者（西田）').toMatch(/西田/);
+    expect.soft(text, '時刻').toMatch(/\d{1,2}:\d{2}/);
+    await expect.soft(H.channelButton(page, `${TARO}の園とのやりとり`).first(), '一覧で「未対応」').toHaveAccessibleName(/未対応/, SOFT);
+    await evidence(page, '03-051');
+  });
+
+  /* 典拠：要件定義書「チャンネル別の権限」(4-4)、基本設計書「メッセージ一覧」(4-12)「閲覧のみの場（保護者）」、図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目5・15・16、同 (4-10) の処理 4 */
+  test('03-052 園チャットのお知らせが、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'admin');
+    await H.staffChat(page);
+    await H.openChannel(page, '園全体');
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await H.guardianChat(g);
+    await H.openChannel(g, '園からのお知らせ');
+    const body = '受入テスト 03-052';
+    await H.sendUi(page, body);
+    await expect(H.msgText(page, body)).toBeVisible();
+    await expect(H.msgText(g, body), '前提：保護者の窓に出ている（読み直す前）').toBeVisible(LIVE);
+
+    await guardianReload(g);
+    await H.openChannel(g, '園からのお知らせ');
+    await expect(H.msgText(g, body), '読み込み直しても本文が出ている').toBeVisible();
+    await expect.soft(H.composer(g), '保護者の画面に投稿欄は無い').toHaveCount(0);
+    await expect.soft(g.getByRole('main').getByText(READ_ONLY_NOTICE), '閲覧のみの場の案内').toBeVisible(SOFT);
+    await evidence(g, '03-052');
+  });
+
+  /* 典拠：要件定義書「チャンネル別の権限」(4-4)・「グループの種別」(4-4 (a))、基本設計書「メッセージの送受信」(4-7) 処理6、図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目5・15、同 (4-10) の処理 4 */
+  test('03-053 クラスグループの担任のお知らせが、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await H.staffChat(page);
+    await H.openChannel(page, 'さくら組');
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await H.guardianChat(g);
+    await H.openChannel(g, 'さくら組');
+    const body = '受入テスト 03-053';
+    await H.sendUi(page, body);
+    await expect(H.msgText(page, body)).toBeVisible();
+    await expect(H.msgText(g, body), '前提：保護者の窓に出ている（読み直す前）').toBeVisible(LIVE);
+
+    await guardianReload(g);
+    await H.openChannel(g, 'さくら組');
+    await expect(H.msgText(g, body), '読み込み直しても本文が出ている').toBeVisible();
+    await expect.soft(H.composer(g), '保護者の画面に投稿欄は無い').toHaveCount(0);
+    await expect.soft(g.getByRole('main').getByText(READ_ONLY_NOTICE), '閲覧のみの案内').toBeVisible(SOFT);
+    await evidence(g, '03-053');
+  });
+
+  /* 典拠：要件定義書「リアクション」(4-4 機能一覧)、基本設計書「リアクション」(4-7)、図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目12・13、同 (4-10) の処理 4 */
+  test('03-054 リアクション「読みました」が、職員が画面を読み込み直しても出ている', async ({ page, browser, playwright }, testInfo) => {
+    const { staff, sakura } = await roomsOf(playwright);
+    const body = '受入テスト 03-054';
+    await H.post(staff, sakura, body);
+    await login(page, 'staffSakura');
+    await H.staffChat(page);
+    await H.openChannel(page, 'さくら組');
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await H.guardianChat(g);
+    await H.openChannel(g, 'さくら組');
+    await expect(H.msgText(g, body)).toBeVisible();
+    // 03-013 と同じ操作：保護者の操作の一覧の4種のうち1つを付ける（絵文字と名前は設計が決めていないので、名前では探さない）
+    await H.openOps(g, body);
+    const group = g.getByRole('main').getByRole('group', { name: 'メッセージの操作' });
+    const read = group.getByRole('button').filter({ hasNotText: /^(編集|取消|閉じる)$/ }).first();
+    await expect(read, '保護者のリアクション').toBeVisible();
+    const kind = (await read.getAttribute('aria-label')) ?? '';
+    expect(kind, '付けるリアクションの名前が取れる').not.toBe('');
+    await read.click();
+    const withReaction = (pg: Page) => pg.getByRole('main').getByText(body, { exact: true }).last()
+      .locator(`xpath=ancestor::*[.//button[starts-with(@aria-label, "${kind} ")]][1]`);
+    await expect.poll(async () => withReaction(g).count(), { ...SOFT, message: '前提：保護者の窓に付いている' }).toBe(1);
+    await expect.poll(async () => withReaction(page).count(), { ...LIVE, message: '前提：職員の窓に出ている（読み直す前）' }).toBe(1);
+
+    await staffReload(page);
+    await H.openChannel(page, 'さくら組');
+    await expect(H.msgText(page, body)).toBeVisible();
+    await expect.poll(async () => withReaction(page).count(), { ...SOFT, message: '読み込み直してもリアクションが出ている' }).toBe(1);
+    expect.soft(await fullText(withReaction(page)), 'どの家庭（西田 太郎の家庭）が反応したかが出ている').toMatch(/西田/);
+    await evidence(page, '03-054');
+  });
+
+  /* 典拠：要件定義書「確認しました」(4-4 機能一覧)、基本設計書「確認しました」(4-7)、詳細設計書「チャット画面（職員・保護者）」(2-9 (2)・(6))、図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目17、同 (4-10) の処理 4 */
+  test('03-055 「確認しました」が、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await guardianOpenTaro(g);
+    const body = '受入テスト 03-055';
+    await H.sendUi(g, body);
+    await expect(H.msgText(page, body)).toBeVisible(LIVE);
+    await H.openOps(page, body);
+    await H.opButton(page, '確認しました').click();
+    await expect(bubbleWith(g, body, '園が確認しました'), '前提：保護者の窓に出ている（読み直す前）').toContainText(/園が確認しました（\d{1,2}:\d{2}）/, LIVE);
+
+    await guardianReload(g);
+    await H.openGuardianPersonal(g, TARO);
+    await expect(H.msgText(g, body)).toBeVisible();
+    const bubble = bubbleWith(g, body, '園が確認しました');
+    await expect.soft(bubble, '読み込み直しても「園が確認しました（時刻）」が出ている').toContainText(/園が確認しました（\d{1,2}:\d{2}）/, SOFT);
+    expect.soft(await fullText(bubble), '押した職員の名前は出ない').not.toMatch(/園が確認しました（[^）]*鈴木/);
+    await evidence(g, '03-055');
+  });
+
+  /* 典拠：要件定義書「既読確認」(4-4)、基本設計書「既読確認」(4-7)、詳細設計書「チャット」(4-14 (2))、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目4、同 (4-10) の処理 4 */
+  test('03-056 保護者の既読の人数が、職員が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await H.guardianChat(g);
+    const body = '受入テスト 03-056';
+    await H.sendUi(page, body);
+    await expect(H.msgText(page, body)).toBeVisible();
+    await H.openGuardianPersonal(g, TARO);
+    await expect(H.msgText(g, body)).toBeVisible();
+    await H.waitGuardianRead(H.messageIdOf(body));
+
+    await staffReload(page);
+    await staffOpenTaro(page);
+    await expect(H.msgText(page, body)).toBeVisible();
+    await expect.soft(bubbleWith(page, body, '保護者の既読'), '読み込み直しても「保護者の既読 1／1 名」が出ている').toContainText(/保護者の既読\s*1\s*／\s*1\s*名/, SOFT);
+    await evidence(page, '03-056');
+  });
+
+  /* 典拠：基本設計書「メッセージの編集」(4-7)、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目10〜13・注記、同「チャット画面（保護者・スマートフォン）」(4-2) 項目11、同 (4-10) の処理 4 */
+  test('03-057 職員の編集が、保護者が画面を読み込み直しても出ている', async ({ page, browser, playwright }, testInfo) => {
+    const { staff, personal } = await roomsOf(playwright);
+    const body = '受入テスト 03-057';
+    await H.post(staff, personal, body);
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await guardianOpenTaro(g);
+    await expect(H.msgText(g, body)).toBeVisible();
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    await H.openOps(page, body);
+    await H.opButton(page, '編集').click();
+    const next = '受入テスト 03-057 直した';
+    await (await editorWith(page, body)).fill(next);
+    await page.getByRole('main').getByRole('button', { name: /^(保存|保存する)$/ }).click();
+    await expect(H.msgText(page, next)).toBeVisible();
+    await expect(H.msgText(g, next), '前提：保護者の窓に出ている（読み直す前）').toBeVisible(LIVE);
+
+    await guardianReload(g);
+    await H.openGuardianPersonal(g, TARO);
+    await expect(H.msgText(g, next), '読み込み直しても新しい本文が出ている').toBeVisible();
+    await expect.soft(H.msgText(g, body), '編集前の本文は出ない').toHaveCount(0);
+    const bubble = bubbleWith(g, next, '編集済み');
+    await expect.soft(bubble, '「（編集済み）」が出ている').toContainText('（編集済み）', SOFT);
+    expect.soft(await fullText(bubble), '誰が編集したかは出ない').not.toMatch(/編集[^）]*鈴木|鈴木[^（]*編集/);
+    await evidence(g, '03-057');
+  });
+
+  /* 典拠：基本設計書「誤送信への対応」(4-7)（保護者が自分で取り消したものは載せない）、要件定義書「誤送信が発生した場合の扱い」(4-4)、図/画面詳細図「チャット画面（保護者・スマートフォン）」(4-2) 項目14、同 (4-10) の処理 4 */
+  test('03-058 保護者の取消が、職員が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await guardianOpenTaro(g);
+    const body = '受入テスト 03-058';
+    await H.sendUi(g, body);
+    await expect(H.msgText(page, body)).toBeVisible(LIVE);
+    await H.openOps(g, body);
+    await H.opButton(g, '取消').click();
+    await confirmIfAsked(g, /^(取り消す|取消|はい)$/);
+    await expect(H.msgText(g, body)).toHaveCount(0);
+    await expect(H.msgText(page, body), '前提：職員の窓から本文が消えている（読み直す前）').toHaveCount(0, LIVE);
+
+    await staffReload(page);
+    await staffOpenTaro(page);
+    await expect.soft(H.msgText(page, body), '読み込み直しても、本文は出ない').toHaveCount(0, SOFT);
+    // 痕跡の文言は設計が決めていない。痕跡があること（メッセージ領域に取り消しの語が出ること）だけを見る
+    await expect.soft(page.getByRole('main'), '取り消された痕跡が出ている').toContainText(/取り消/, SOFT);
+    await evidence(page, '03-058');
+  });
+
+  /* 典拠：要件定義書「メッセージの削除」(4-4 機能一覧)・「誤送信が発生した場合の扱い」(4-4)、基本設計書「誤送信への対応」(4-7) 処理1〜4、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目15・26、同 (4-10) の処理 4 */
+  test('03-059 管理者の削除が、保護者が画面を読み込み直しても消えたままである', async ({ page, browser, playwright }, testInfo) => {
+    const { staff, personal } = await roomsOf(playwright);
+    const body = '受入テスト 03-059';
+    await H.post(staff, personal, body);
+    await login(page, 'admin');
+    await staffOpenTaro(page);
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await guardianOpenTaro(g);
+    await expect(H.msgText(g, body), '前提：保護者の窓に出ている').toBeVisible();
+    await H.openOps(page, body);
+    await H.opButton(page, '削除').click();
+    await page.getByRole('dialog').last().getByRole('button', { name: /^(削除する|削除|取り消す)$/ }).click();
+    await expect(H.msgText(g, body), '前提：保護者の窓から消えている（読み直す前）').toHaveCount(0, LIVE);
+
+    await guardianReload(g);
+    await H.openGuardianPersonal(g, TARO);
+    await expect(H.composer(g), '個人チャットを開き直した').toBeVisible();
+    await expect.soft(H.msgText(g, body), '読み込み直しても、本文が出ていない').toHaveCount(0, SOFT);
+    await expect.soft(g.getByRole('main'), '本文が画面のどこにも出ていない').not.toContainText(body);
+    await evidence(g, '03-059');
+  });
+
+  /* 典拠：要件定義書「個人チャットの運用」(4-4)、基本設計書「個人チャットの運用（未対応の管理）」(4-7)、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目17・18、同 (4-10) の処理 4 */
+  test('03-060 対応済みの切り替えが、職員が画面を読み込み直しても出ている', async ({ page, playwright }) => {
+    const { personal } = await roomsOf(playwright);
+    const gApi = await H.apiAs(playwright, 'guardian');
+    await H.post(gApi, personal, '受入テスト 03-060');
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    await page.getByRole('main').getByRole('button', { name: '対応済みにする' }).click();
+    const head = () => page.getByRole('main').getByRole('heading', { level: 2 }).filter({ hasText: TARO }).first();
+    await expect(head(), '前提：見出しが「対応済み」になっている（読み直す前）').toContainText('対応済み', SOFT);
+
+    await staffReload(page);
+    await staffOpenTaro(page);
+    await expect.soft(head(), '読み込み直しても、見出しが「対応済み」').toContainText('対応済み', SOFT);
+    await expect.soft(page.getByRole('main'), '最後に切り替えた職員（鈴木 浩之）と日時').toContainText(/鈴木 浩之[^\n]*\d{1,2}:\d{2}|\d{1,2}:\d{2}[^\n]*鈴木 浩之/, SOFT);
+    await evidence(page, '03-060');
+  });
+
+  /* 典拠：要件定義書「画像の添付」(4-4 機能一覧)・「保護者へ届けるときの関所」(4-1-6) (2)、基本設計書「写真の同意で止める規則」(4-2)、図/画面詳細図「チャット画面（職員・タブレット／PC）」(4-1) 項目8、同 (4-10) の処理 4 */
+  test('03-061 職員が送った写真が、保護者が画面を読み込み直しても出ている', async ({ page, browser }, testInfo) => {
+    await login(page, 'staffSakura');
+    await staffOpenTaro(page);
+    const attach = page.getByRole('main').getByRole('button', { name: '添付' });
+    test.skip((await attach.count()) === 0, NEXT_VERSION);
+    test.skip(!(await H.attachWorks(page, attach)), NO_FILE_PICK);
+    testInfo.annotations.push({ type: 'note', description: '【次の版】画面に添付がある。基本設計書の期待で確かめた' });
+    // 前提（03-044 の ④ と同じ）：西田 太郎の写真の同意を「自児の保護者へ共有」に変え、職員が写真を送る
+    const admin = await H.openAs(browser, testInfo, 'admin');
+    await H.setConsentUi(admin, H.childIdOf(TARO), /自児/);
+    const g = await H.openAs(browser, testInfo, 'guardian');
+    await guardianOpenTaro(g);
+    await staffOpenTaro(page);
+    const picture = await H.makePicture(page, 'png');
+    const chooser = page.waitForEvent('filechooser');
+    await attach.click();
+    await (await chooser).setFiles({ name: 'ukeire03-061.png', mimeType: 'image/png', buffer: picture });
+    const picker = page.getByRole('dialog').filter({ hasText: '写っている子' });
+    await picker.getByRole('checkbox', { name: new RegExp(TARO) }).or(picker.getByRole('button', { name: new RegExp(`^${TARO}`) })).first().click();
+    await picker.getByRole('button', { name: /^送る$/ }).click();
+    await expect(picker, '送られてダイアログが閉じる').toBeHidden();
+    await expect(g.getByRole('main').getByRole('img').last(), '前提：保護者の窓に写真が出ている（読み直す前）').toBeVisible(LIVE);
+
+    await guardianReload(g);
+    await H.openGuardianPersonal(g, TARO);
+    await expect.soft(g.getByRole('main').getByRole('img').last(), '読み込み直しても、写真が出ている').toBeVisible(SOFT);
+    await evidence(g, '03-061');
+  });
+});
