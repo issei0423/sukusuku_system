@@ -14,7 +14,7 @@
  * まず回し、画面に機能が無ければ test.skip（未実施・実装対象の外）、あれば設計書の期待で OK か NG（rules.md）。
  */
 import { readFileSync } from 'node:fs';
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Request } from '@playwright/test';
 import { ACCOUNTS, PHONE, evidence, expect, jstToday, login, passwordOf, test } from './harness';
 import {
   accountIdOf,
@@ -1570,6 +1570,45 @@ test.describe('職員アカウント管理画面（サーバA）', () => {
     expect.soft(Number(sqlValue("SELECT COUNT(*) FROM m_staff WHERE staff_name = '受入 職員 07-I014'")), 'SQL：発行されない').toBe(0);
     await evidence(page, '07-I014');
   });
+
+  /*
+   * 典拠：基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」（ログアウト・パスワードの変更・アカウントの停止で、その人の接続を閉じる）・
+   *       同節の「つながっているかの3つの状態」の表の「つながっている」（知らせの接続が開いていて、最後の `ping` から45秒以内）、同「アカウントの停止と再開」(4-3)
+   * 接続が閉じたあとに職員の画面に何が出るか（「自動で読み直しています」か、職員用トップか）は設計書に無いので見ない（07-031 は読み込み直したあとを見る）
+   */
+  test('07-066 職員アカウントを停止すると、その職員の開いている画面の知らせの接続が閉じる', async ({ page, browser, playwright }) => {
+    const api = await adminApi(playwright);
+    const w = await newWindow(browser);
+    try {
+      const staff = await makeStaffReady(w.page, api, '07-066');
+      // 知らせの受け取り口（GET /api/events）への要求の、開いている・閉じたを職員の文脈で数える
+      const open = new Set<Request>();
+      const closed = new Set<Request>();
+      const isEvents = (r: Request) => new URL(r.url()).pathname === '/api/events';
+      w.page.on('request', (r) => { if (isEvents(r)) open.add(r); });
+      const done = (r: Request) => { if (isEvents(r)) { open.delete(r); closed.add(r); } };
+      w.page.on('requestfinished', done);
+      w.page.on('requestfailed', done);
+      await loginWith(w.page, 'staff', staff.email, staff.password);
+      await expect(w.page.getByRole('heading', { name: 'ダッシュボード', level: 1 })).toBeVisible();
+      const live = w.page.getByRole('banner').getByText('すぐに反映');
+      await expect(live, '前提：停止の前は、職員の画面のヘッダに「すぐに反映」が出ている').toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => open.size, { message: '前提：停止の前は、知らせの接続が開いている', timeout: 10_000 }).toBeGreaterThan(0);
+      const before = [...open];
+
+      await openStaffAccounts(page);
+      await staffRow(page, staff.email).getByRole('button', { name: '停止' }).click();
+      const d = page.getByRole('dialog').last();
+      await d.getByRole('button', { name: /停止する/ }).click();
+      await expect(staffRow(page, staff.email).getByRole('button', { name: '再開' }), '停止された（行に「再開」が出る）').toBeVisible();
+
+      await expect.poll(() => before.every((r) => closed.has(r)), { message: '①停止すると、その職員の知らせの接続が閉じる（再読み込みはしていない）', timeout: 10_000 }).toBe(true);
+      await expect.soft(live, '②その職員の画面のヘッダに「すぐに反映」が出なくなる').toHaveCount(0, { timeout: 10_000 });
+      await evidence(w.page, '07-066');
+    } finally {
+      await w.context.close();
+    }
+  });
 });
 
 // =====================================================================
@@ -1773,6 +1812,34 @@ test.describe('招待コード管理画面（サーバA）', () => {
     await page.reload();
     expect.soft(Number(sqlValue('SELECT COUNT(*) FROM t_invitation_code WHERE child_id = ?', child.childId)), '再読み込みで増えない').toBe(1);
     await evidence(page, '07-042');
+  });
+
+  /*
+   * 典拠：図/画面詳細図「新規登録画面（保護者）」(2-3)（紙に印刷して手渡すため、読み違えやすい文字（`0` `O` `1` `I` `l`）は使わない）、
+   *       基本設計書「アカウント・権限」(5-2) の「招待コード（t_invitation_code）」の「使う文字」（英数字から、読み違えやすい文字を除く）
+   */
+  test('07-069 発行した招待コードに、読み違えやすい文字が使われていない', async ({ page, playwright }) => {
+    const api = await adminApi(playwright);
+    const child = await makeChild(api, '07-069');
+    // 前提C（069）に、1枚発行と同じ経路で数枚（有効期限7日）を発行しておく（見逃しにくいよう19枚）。ここから先で1枚、画面から発行する
+    const total = 20;
+    for (let i = 0; i < total - 1; i++) await issueCode(api, child.childId, 7);
+    await openInvitations(page);
+    await issueOne(page, /受入 07-069/, '7');
+    await expect(page.getByRole('dialog', { name: /招待コードの発行/ })).toHaveCount(0);
+
+    // 発行した20枚（この園児のコード）を控え、一覧の行から文字を集める。一覧は園児ごとに並び、園児の名前は最初の行だけに出る（デモの招待コードは発行したものではないので数えない）
+    const issued = sqlAll('SELECT code FROM t_invitation_code WHERE child_id = ? ORDER BY invitation_code_id', child.childId).map((r) => String(r.code));
+    expect.soft(issued.length, `前提：発行は${total}枚`).toBe(total);
+    const mine = dataRows(page).filter({ hasText: new RegExp(issued.map(esc).join('|')) });
+    await expect(mine, `一覧にその${total}枚が出ている`).toHaveCount(total);
+    const shown = (await mine.evaluateAll((rs) => rs.map((r) => (r.textContent ?? '').replace(/\s+/g, ' ')))).join(' ');
+    const tokens = shown.match(/[0-9A-Za-z]{4}(?:-[0-9A-Za-z]{4}){2}/g) ?? [];
+    expect.soft(tokens.length, `一覧の文字から拾ったコードが${total}枚`).toBe(total);
+    for (const t of tokens) expect.soft(t, `一覧に出たコードに、読み違えやすい文字（0 O 1 I l）が含まれない（${t}）`).not.toMatch(/[0O1Il]/);
+    for (const code of issued) expect.soft(code, `発行したコードにも含まれない（${code}）`).not.toMatch(/[0O1Il]/);
+    await mine.first().scrollIntoViewIfNeeded().catch(() => undefined);
+    await evidence(page, '07-069');
   });
 
   /** 有効期限の範囲（07-I015〜07-I017） */
