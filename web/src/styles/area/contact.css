@@ -42,7 +42,7 @@
 /*
  * 見出し（園児名と日付）。上から「ホームへ」、園児名（h1）、日付の移動（前の日・日付・次の日・月の一覧）。下に罫線を1本引く。
  * 1024px 未満は上に止めない（前は 3 段が上に止まり、390px の画面の 2 割を覆っていた）。
- * 1024px 以上はページ全体を送るので、上に止めたヘッダの下で止め、「ホームへ」と園児名を 1 行に並べる（高さは外枠の --chrome-guardian-header-h）。
+ * 1024px 以上はページ全体を送るので、上に止めたヘッダの下で止め、「ホームへ」と園児名を 1 行に並べる（高さは外枠の --guardian-stuck-top。ヘッダと、出ているときの帯の高さ）。
  * 高さは GuardianContactScreen が測って --contact-head-h に入れる（#212 の scroll-padding-top）
  */
 .contact-page-head {
@@ -65,7 +65,7 @@
 .guardian-main:has(.contact-page-head) { scroll-padding-top: 6px; }
 @media (min-width: 1024px) {
   .contact-page-head {
-    position: sticky; top: var(--chrome-guardian-header-h); z-index: 2; padding: var(--sp-3) 0;
+    position: sticky; top: var(--guardian-stuck-top); z-index: 2; padding: var(--sp-3) 0;
   }
   .contact-page:not(.growth-page) > .contact-page-head {
     grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "back title month" "date date date"; column-gap: var(--sp-3);
@@ -73,7 +73,7 @@
   /* 成長の記録（保護者）は、今までの並べ方のまま */
   .growth-page .contact-page-head { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-3); }
   .growth-page .contact-page-head > :not(a, h1) { grid-column: 1 / -1; }
-  html:has(.guardian-shell .contact-page-head) { scroll-padding-top: calc(var(--chrome-guardian-header-h) + var(--contact-head-h, 0px) + 6px); }
+  html:has(.guardian-shell .contact-page-head) { scroll-padding-top: calc(var(--guardian-stuck-top) + var(--contact-head-h, 0px) + 6px); }
 }
 /*
  * 下に止めた「家庭からを送る」の帯の下に、フォーカスが隠れないよう、スクロールする枠の下に余白を取る（GitHub Issue #212）。

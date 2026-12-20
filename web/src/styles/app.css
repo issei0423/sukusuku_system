@@ -145,14 +145,21 @@
 
 /*
  * 画面の上端の帯（components/ConnectionBanner.tsx。詳細設計書「つながっているかの表示」(2-8)）。
- * サーバに届かないときは警告色、保護者の「自動で読み直しています」は細い帯。午睡チェック画面では大きく出す
+ * サーバに届かないときは警告色、保護者の「自動で読み直しています」は細い帯。午睡チェック画面では大きく出す。
+ * 本文（スクロールする枠）の外、ヘッダのすぐ下に置くので、本文をどれだけ送っても見えている範囲の上端にある（GitHub Issue #505）。
+ * 保護者のページ全体を送る幅（1024px 以上）だけは、ヘッダの下に止める（下の「保護者レイアウトの幅ごとの切り替え」）
  */
-.connection-banner { margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); font-weight: 700; }
+.connection-banner { flex: 0 0 auto; margin: 0; padding: var(--sp-2) var(--sp-3); font-weight: 700; }
 .connection-banner.is-unreachable { background: var(--c-alert); color: var(--c-on-alert); }
 .connection-banner.is-unreachable.is-large { min-height: 64px; display: flex; align-items: center; font-size: 1.25rem; }
 .connection-banner.is-fallback { padding: var(--sp-1) var(--sp-3); background: var(--c-alert-soft); color: var(--c-alert-deep); font-weight: 400; font-size: var(--fs-small); }
 
-.staff-body { flex: 1; display: flex; min-height: 0; position: relative; }
+/*
+ * overflow: clip：本文（.main）の枠で切れない絶対配置の部品（読み上げ用の .sr-only など）が、文書の高さを押し広げないようにする。
+ * 午睡チェック画面は行ごとに .sr-only を置くため、文書が下へ送られ、画面の上端の帯（.staff-shell の最初の子）ごと外へ出ていた
+ * （GitHub Issue #505。受け入れテスト 04-056 で帯が y:-679）。clip は送れない枠なので、フォーカスの移動でも文書を送らない
+ */
+.staff-body { flex: 1; display: flex; min-height: 0; position: relative; overflow: clip; }
 
 /*
  * サイドナビ。保護者向け画面は持たない（基本設計書 3-5）。
@@ -430,7 +437,13 @@
    * （列の .guardian-main は送らないので、その scroll-padding は効かない。WCAG 2.4.11、GitHub Issue #212、見直し m7b-05）。
    * フォーカスの枠の幅（6px）を足す。止めた見出し・帯のある画面（保護者の連絡帳）は styles/screens.css で上書きする
    */
-  html:has(.guardian-shell) { scroll-padding-top: calc(var(--chrome-guardian-header-h) + 6px); scroll-padding-bottom: 6px; }
+  html:has(.guardian-shell) {
+    /* 上に止めたもの（ヘッダと、出ているときの帯）の高さ。止めた見出し・左の欄は、この下で止める（帯の高さは ConnectionBanner が測る。GitHub Issue #505） */
+    --guardian-stuck-top: calc(var(--chrome-guardian-header-h) + var(--connection-banner-h, 0px));
+    scroll-padding-top: calc(var(--guardian-stuck-top) + 6px); scroll-padding-bottom: 6px;
+  }
+  /* サーバに届かない・知らせが切れている帯は、ヘッダの下に止める（ページ全体を送るので、止めないと送った先で見えなくなる）。ヘッダ（z-index 30）の下 */
+  .guardian-shell > .connection-banner { position: sticky; top: var(--chrome-guardian-header-h); z-index: 29; }
   .guardian-menu-button, .guardian-shell .drawer, .guardian-shell .drawer-backdrop { display: none; }
   /* 画面の下のタブは出さない。左の欄が同じ行き先を持つ（styles/guardian.css の .guardian-tabs） */
 
@@ -444,7 +457,7 @@
   }
   /* 左の欄は箱で囲まず、右に罫線を1本だけ引く */
   .guardian-sidebar {
-    display: flex; flex-direction: column; position: sticky; top: calc(var(--chrome-guardian-header-h) + var(--sp-5)); align-self: start;
+    display: flex; flex-direction: column; position: sticky; top: calc(var(--guardian-stuck-top) + var(--sp-5)); align-self: start;
     padding: 0 var(--sp-4) 0 0; background: transparent; border: 0; border-right: 1px solid var(--chrome-border-weak); border-radius: 0;
   }
   .guardian-sidebar .who { font-family: var(--font-display); font-weight: 700; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--chrome-border-weak); margin-bottom: var(--sp-2); }
