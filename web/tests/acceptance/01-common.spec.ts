@@ -6,6 +6,8 @@
  * 土台の係が置いた見本の 01-001・01-002 は、シートの 01-001（保護者用トップ）・01-002（職員用トップ）に置き換えた
  * （見本が確かめていたログインとダッシュボードは 01-003・01-033 で確かめる）。
  *
+ * 01-054〜01-067（知らせの接続・サーバに届かないとき・画面の向きと幅・タッチ・保護者の画面の下半分。2026-12-04 に足したケース）は、ファイルの末尾に置いた。
+ *
  * サーバの分け方（sheet-01.md「サーバの分け方」）。describe ごとに新しいデータベースで立つ
  *   A 通常 / B ログインの失敗（失敗は多くて17回。送信元の上限 15分に20回に届かない）/ C ロック / D 待機時間
  * 時間を待つケース（01-045〜01-047 は6分、01-049 は1分）は、ACCEPTANCE_LONG=1 のときだけ回す（試しの回では未実施）。
@@ -13,13 +15,19 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Browser, Page, Request } from '@playwright/test';
 import { ACCOUNTS, PHONE, evidence, expect, gotoTop, jstToday, login, passwordOf, test } from './harness';
 import {
+  GUARDIAN_360,
+  STAFF_LANDSCAPE,
+  STAFF_PORTRAIT,
   adminApi,
+  boxOf,
   casePassword,
   checkAllConsents,
   createChild,
+  cutEvents,
+  endNapIfRunning,
   fillSignup,
   guardianAccountsByEmail,
   issueCode,
@@ -28,14 +36,21 @@ import {
   loginWith,
   logoutGuardian,
   logoutStaff,
+  hideTab,
   makeGuardian,
   makeStaff,
   makeStaffIssued,
   newApi,
   newWindow,
+  openContactClass,
+  openNapScreen,
   origin,
+  resumeEvents,
+  showTab,
   signupScreen,
   sqlRun,
+  taroToiletCell,
+  toiletCount,
 } from './01-common.helpers';
 
 const LONG = process.env.ACCEPTANCE_LONG === '1';
@@ -1692,5 +1707,525 @@ test.describe('サーバD（専用：待機時間）', () => {
     await showShot(page, h!.r47.shot);
     await evidence(page, '01-047');
     expect(h!.r47.atTop, '保護者はログインしたまま').toBe(false);
+  });
+});
+
+// ======================================================================
+// サーバA（通常）：知らせの接続（SSE）とつながっているかの表示（2026-12-04 に足した 01-054〜01-059）
+//   画面を2つ開くケースは、窓1（管理者）と窓2（職員 鈴木 浩之）の2つの窓（ブラウザの文脈）で行う
+// ======================================================================
+test.describe('サーバA（通常）：知らせの接続とパスワードの変更', () => {
+  /*
+   * 典拠：基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」（ログアウト・パスワードの変更・アカウントの停止で、その人の接続を閉じる）・
+   *       同節の「つながっているかの3つの状態」の表の「つながっている」、「画面基本構成」(3-5) の「つながっているかの表示」、要件定義書「同時ログインの扱い」(4-1-1)
+   * 接続の状態は、B の画面の知らせの要求（GET /api/events）が終わったかを、ブラウザの通信の記録で見る
+   */
+  test('01-054 パスワードの変更で、別の端末の画面の知らせの接続が閉じる', async ({ browser, page, playwright }) => {
+    const api = await adminApi(playwright);
+    const s = await makeStaff(page, api, '01-054'); // A
+    const b = await newWindow(browser); // B
+    const conns = new Map<Request, { closed: boolean }>();
+    b.page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/events') conns.set(r, { closed: false });
+    });
+    const markClosed = (r: Request) => {
+      const c = conns.get(r);
+      if (c) c.closed = true;
+    };
+    b.page.on('requestfinished', markClosed);
+    b.page.on('requestfailed', markClosed);
+    await loginWith(b.page, 'staff', s.email, s.password);
+    await expect(b.page.getByRole('heading', { name: 'ダッシュボード', level: 1 })).toBeVisible();
+    await expect(b.page.getByRole('banner'), '変更の前は B のヘッダに「すぐに反映」が出ている').toContainText('すぐに反映');
+    const openBefore = [...conns.values()].filter((c) => !c.closed);
+    expect(openBefore.length, '変更の前に B の知らせの接続が開いている').toBeGreaterThan(0);
+    // A でパスワードを変える
+    await page.goto('/staff/password');
+    await page.getByLabel(/現在のパスワード/).fill(s.password);
+    await page.getByRole('textbox', { name: /^新しいパスワード\s*必須$/ }).fill(casePassword('01-054-new'));
+    await page.getByLabel(/新しいパスワード（確認）/).fill(casePassword('01-054-new'));
+    await page.getByRole('button', { name: '変更する' }).click();
+    await expect(page.getByText(/変更しました|変えました/).first(), '変更が済んだ').toBeVisible();
+    // B は再読み込みしない
+    await expect.poll(() => openBefore.every((c) => c.closed), { message: '① 変更のあと、B の知らせの接続が閉じる', timeout: 20_000 }).toBe(true);
+    await expect(b.page.getByRole('banner').getByText('すぐに反映'), '② B のヘッダに「すぐに反映」が出なくなる').toHaveCount(0);
+    await evidence(b.page, '01-054');
+    await b.context.close();
+  });
+});
+
+test.describe('サーバA（通常）：知らせが切れたときの連絡帳（クラス）画面', () => {
+  /** 窓1（管理者）と窓2（職員 suzuki）を、連絡帳（クラス）画面（さくら組）で開く */
+  async function openPair(browser: Browser, options: { cutBeforeLogin?: boolean } = {}) {
+    const w1 = await newWindow(browser, { viewport: STAFF_LANDSCAPE });
+    await login(w1.page, 'admin');
+    await openContactClass(w1.page);
+    const w2 = await newWindow(browser, { viewport: STAFF_LANDSCAPE });
+    if (options.cutBeforeLogin) await w2.context.route('**/api/events**', (route) => route.abort('blockedbyclient'));
+    await login(w2.page, 'staffSakura');
+    await openContactClass(w2.page);
+    return { w1, w2 };
+  }
+
+  /** 窓1 で西田 太郎の行の「おしっこ」を1回押し、窓1 の回数が1つ増えるまで待つ */
+  async function pressPee(page: Page) {
+    const before = await toiletCount(page);
+    await page.getByRole('button', { name: '西田 太郎の排せつ おしっこ' }).click();
+    await expect.poll(() => toiletCount(page), { message: '押した回数が窓1 に出る' }).toBe(before + 1);
+  }
+
+  const PEE_CELL = /おしっこ\s*\d{1,2}:\d{2}/;
+
+  /*
+   * 典拠：基本設計書「リアルタイムの反映と通知」(4-10) の「つながっているかの3つの状態」（知らせが切れている：既存の API で読み直す。表示は「自動で読み直しています」）、
+   *   「画面基本構成」(3-5) の「つながっているかの表示」、同「メッセージ一覧」(4-12)、「排せつ・体温の記録」(4-5)
+   */
+  test('01-055 知らせが切れると「自動で読み直しています」が出て、ほかの人の記録は読み直しで出る', async ({ browser }) => {
+    const { w1, w2 } = await openPair(browser);
+    await expect(w2.page.getByRole('banner'), '切れる前は「すぐに反映」').toContainText('すぐに反映');
+    await cutEvents(w2.context, w2.page);
+    await expect(w2.page.getByRole('row', { name: /^西田 太郎/ })).toBeVisible();
+    const before = await toiletCount(w2.page);
+    // ここから先、窓2 は再読み込みしない
+    await pressPee(w1.page);
+    await expect(w2.page.getByRole('banner'), '① 「自動で読み直しています」に替わる').toContainText('自動で読み直しています', { timeout: 30_000 });
+    await expect(w2.page.getByRole('banner'), '① 「すぐに反映」ではなくなる').not.toContainText('すぐに反映');
+    await expect.poll(() => toiletCount(w2.page), { message: '② 読み直しで、窓2 の回数が1つ増える', timeout: 30_000 }).toBe(before + 1);
+    await expect.soft(taroToiletCell(w2.page), '② 「おしっこ H:MM」が出る').toContainText(PEE_CELL);
+    await evidence(w2.page, '01-055');
+    await w1.context.close();
+    await w2.context.close();
+  });
+
+  /*
+   * 典拠：基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の表（つないだ・つなぎ直した：すべてを読み直す）・
+   *   「つながっているかの3つの状態」（つながっている：すぐに反映）、同「メッセージ一覧」(4-12)
+   */
+  test('01-056 知らせが戻ると「すぐに反映」に戻り、切れていた間の記録がすべて出る', async ({ browser }) => {
+    const { w1, w2 } = await openPair(browser);
+    await expect(w2.page.getByRole('banner')).toContainText('すぐに反映');
+    await cutEvents(w2.context, w2.page);
+    await expect(w2.page.getByRole('banner'), '前提：窓2 の知らせが切れている').toContainText('自動で読み直しています', { timeout: 30_000 });
+    await expect(w2.page.getByRole('row', { name: /^西田 太郎/ })).toBeVisible();
+    const before = await toiletCount(w2.page);
+    await pressPee(w1.page);
+    await pressPee(w1.page);
+    await resumeEvents(w2.context);
+    // 窓2 は再読み込みしない
+    await expect(w2.page.getByRole('banner'), '① 「すぐに反映」に戻る').toContainText('すぐに反映', { timeout: 60_000 });
+    await expect.poll(() => toiletCount(w2.page), { message: '② 切れていた間の2回分が窓2 に出る', timeout: 30_000 }).toBe(before + 2);
+    await expect.soft(taroToiletCell(w2.page), '② 「おしっこ H:MM」が出る').toContainText(PEE_CELL);
+    await evidence(w2.page, '01-056');
+    await w1.context.close();
+    await w2.context.close();
+  });
+
+  /*
+   * 典拠：基本設計書「リアルタイムの反映と通知」(4-10) の「開いている画面への即時の反映（SSE）」の表（タブを前に出した・開き直した：すべてを読み直す）、
+   *   要件定義書「リアルタイムの反映と通知」(4-1-7)
+   * ヘッドレスのブラウザは、タブを後ろに回しても画面の「見えている」の状態が変わらない（確かめた）。そのため、
+   * 窓2 のタブの見え方（document.visibilityState）を hidden → visible に切り替えて出す
+   */
+  test('01-059 タブを後ろに回して前に出すと、そのあいだの記録が出る', async ({ browser }) => {
+    const { w1, w2 } = await openPair(browser, { cutBeforeLogin: true });
+    const before = await toiletCount(w2.page);
+    // 窓2 のタブを後ろに回す（ほかのタブを前に出す）
+    const other = await w2.context.newPage();
+    await other.goto('/staff-top');
+    await hideTab(w2.page);
+    await pressPee(w1.page);
+    // 窓2 のタブを前に出す
+    await w2.page.bringToFront();
+    await showTab(w2.page);
+    await expect.poll(() => toiletCount(w2.page), { message: 'タブを前に出すと、窓2 の回数が1つ増える', timeout: 30_000 }).toBe(before + 1);
+    await expect.soft(taroToiletCell(w2.page), '「おしっこ H:MM」が出る').toContainText(PEE_CELL);
+    await evidence(w2.page, '01-059');
+    await w1.context.close();
+    await w2.context.close();
+  });
+});
+
+// ======================================================================
+// サーバA（通常）：サーバに届かないとき（01-057・01-058）
+// ======================================================================
+test.describe('サーバA（通常）：サーバに届かないときの連絡帳（園児）画面', () => {
+  const BANNER = 'サーバにつながりません。記録は保存されていません';
+
+  /** 職員 suzuki の窓で、連絡帳（園児）画面（西田 太郎）を開く */
+  async function openChildScreen(browser: Browser) {
+    const w = await newWindow(browser, { viewport: STAFF_LANDSCAPE });
+    await login(w.page, 'staffSakura');
+    await openContactClass(w.page);
+    await w.page.getByRole('row', { name: /^西田 太郎/ }).getByRole('link', { name: '西田 太郎', exact: true }).click();
+    await expect(w.page.getByRole('heading', { name: '西田 太郎', level: 1 })).toBeVisible();
+    await expect(w.page.getByRole('region', { name: '園から' })).toBeVisible();
+    return w;
+  }
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「つながっているかの表示」（サーバに届かない：画面の上端に、警告色で「サーバにつながりません。記録は保存されていません」と「もう一度送る」。
+   *   色だけに頼らず、文字でも示す。入力中の内容は画面に残す）・「リアルタイムの反映と通知」(4-10)、図/画面詳細図「職員（タブレット／PC）」(1-1) 項目11、要件定義書「通信断への耐性」(7-2 No.4)
+   */
+  test('01-057 サーバに届かないとき、警告と「もう一度送る」が出て、入力中の内容が残る', async ({ browser }) => {
+    const w = await openChildScreen(browser);
+    const facility = w.page.getByRole('region', { name: '園から' });
+    const field = facility.getByRole('textbox', { name: '園からのひとこと' });
+    await field.fill('受入テスト 01-057 園から');
+    await w.context.setOffline(true);
+    await facility.getByRole('button', { name: '送る', exact: true }).click();
+    const banner = w.page.getByRole('alert').filter({ hasText: new RegExp(`^${BANNER}$`) });
+    await expect(banner, '① 警告の文字が出る').toBeVisible({ timeout: 30_000 });
+    await expect.soft(w.page.getByRole('button', { name: 'もう一度送る' }), '① 「もう一度送る」が出る').toBeVisible();
+    // 画面の上端：見えている範囲（窓）の中にあり、上から4分の1より上にある
+    await expect.soft(banner, '① 警告が、画面の見えている範囲にある').toBeInViewport();
+    const box = await boxOf(banner);
+    expect.soft(box.y, '① 画面の上端にある（見えている範囲の上から4分の1より上）').toBeGreaterThanOrEqual(0);
+    expect.soft(box.y, '① 画面の上端にある（見えている範囲の上から4分の1より上）').toBeLessThan(STAFF_LANDSCAPE.height / 4);
+    const color = await banner.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const base = await w.page.getByRole('main').evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect.soft(color, '① 警告色（背景の色が、画面の色と違う）').not.toBe(base);
+    expect.soft(color, '① 警告色（背景が透けていない）').not.toBe('rgba(0, 0, 0, 0)');
+    await expect.soft(field, '② 入力した内容が欄に残っている').toHaveValue('受入テスト 01-057 園から');
+    await evidence(w.page, '01-057');
+    await w.context.setOffline(false);
+    await w.context.close();
+  });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「つながっているかの表示」（入力中の内容は画面に残し、つながったらそのまま送れるようにする。貯めて後から送ることはしない）、
+   *   図/画面詳細図「職員（タブレット／PC）」(1-1) 項目11、同「連絡帳（園児）画面」(8-2) 項目21・23、要件定義書「通信断への耐性」(7-2 No.4)
+   */
+  test('01-058 つながりが戻ったら、「もう一度送る」で1件だけ送れる', async ({ browser }) => {
+    const text = '受入テスト 01-058 園から';
+    const w = await openChildScreen(browser);
+    // 保護者 nishida.t の窓（幅 360px 相当）を、西田 太郎の連絡帳画面（きょう）で開いておく
+    const g = await newWindow(browser, { viewport: GUARDIAN_360 });
+    await login(g.page, 'guardian');
+    await expect(g.page.getByRole('navigation', { name: '主な画面' }).getByRole('link', { name: /連絡帳/ })).toHaveAttribute('href', /\/guardian\/contact\//);
+    await g.page.getByRole('navigation', { name: '主な画面' }).getByRole('link', { name: /連絡帳/ }).click();
+    await expect(g.page.getByRole('heading', { name: /の連絡帳$/, level: 1 })).toBeVisible();
+    // 01-057 と同じ操作で、警告が出ている状態にする
+    const facility = w.page.getByRole('region', { name: '園から' });
+    await facility.getByRole('textbox', { name: '園からのひとこと' }).fill(text);
+    await w.context.setOffline(true);
+    await facility.getByRole('button', { name: '送る', exact: true }).click();
+    await expect(w.page.getByRole('alert').filter({ hasText: new RegExp(`^${BANNER}$`) }), '前提：警告が出ている').toBeVisible({ timeout: 30_000 });
+    // つながる状態に戻し、「もう一度送る」を1回押す
+    await w.context.setOffline(false);
+    await w.page.getByRole('button', { name: 'もう一度送る' }).click();
+    const done = w.page.getByRole('status').filter({ hasText: '送りました。保護者が見られる状態です。' });
+    await expect(done, '① 「送りました。保護者が見られる状態です。」が出る').toBeVisible({ timeout: 30_000 });
+    await expect.soft(done.getByRole('button', { name: '取り消す' }), '① 「取り消す」が出る').toBeVisible();
+    await expect.soft(w.page.getByRole('alert').filter({ hasText: new RegExp(`^${BANNER}$`) }), '① 上端の警告が消える').toHaveCount(0);
+    // ③ 保護者の画面：1件だけ
+    const mine = g.page.getByRole('region', { name: '園から' }).getByText(text);
+    await expect(mine, '③ 保護者の園からの欄に出る').toHaveCount(1, { timeout: 30_000 });
+    await g.page.waitForTimeout(3_000);
+    await expect(mine, '③ 二重に出ない').toHaveCount(1);
+    await expect.soft(w.page.getByRole('region', { name: '園から' }), '② 入力した内容が送られている（打ち直していない）').toContainText(text);
+    await mine.scrollIntoViewIfNeeded();
+    await evidence(g.page, '01-058');
+    await g.context.close();
+    await w.context.close();
+  });
+});
+
+// ======================================================================
+// サーバA（通常）：職員の画面の向き・幅（管理者）。01-060〜01-064
+// ======================================================================
+test.describe('サーバA（通常）：職員の画面の向きと幅', () => {
+  test.use({ viewport: STAFF_LANDSCAPE });
+
+  type Box = { x: number; y: number; width: number; height: number };
+  const EPS = 2;
+
+  /** a から見て b がどちらにあるか。横に並ぶ・縦に並ぶ・重なる（含む） */
+  function relation(a: Box, b: Box): string {
+    const overlapX = a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS;
+    const overlapY = a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS;
+    if (!overlapX && overlapY) return b.x > a.x ? '右' : '左';
+    if (overlapX && !overlapY) return b.y > a.y ? '下' : '上';
+    if (overlapX && overlapY) return '重なる';
+    return '斜め';
+  }
+
+  /** 連絡帳（クラス）画面（さくら組）：ヘッダ・サイドナビゲーション・メインコンテンツと、画面の中の領域の位置 */
+  async function contactLayout(page: Page) {
+    const header = await boxOf(page.getByRole('banner'));
+    const nav = await boxOf(page.getByRole('navigation', { name: '職員メニュー' }));
+    const main = await boxOf(page.getByRole('main'));
+    const date = await boxOf(page.getByRole('navigation', { name: '連絡帳の日付' }));
+    const meal = await boxOf(page.getByRole('region', { name: '食事を記録する' }));
+    const table = await boxOf(page.getByRole('table'));
+    const arrangement = [
+      `ヘッダ→サイドナビ：${relation(header, nav)}`,
+      `サイドナビ→メイン：${relation(nav, main)}`,
+      `メイン→日付：${relation(main, date)}`,
+      `日付→食事の記録：${relation(date, meal)}`,
+      `食事の記録→園児の一覧：${relation(meal, table)}`,
+    ];
+    return { header, nav, main, arrangement };
+  }
+
+  /** 文字の大きさ（px）と、押せる所（サイドナビゲーションの「連絡帳」・西田 太郎の「おしっこ」）の大きさ */
+  async function sizesOf(page: Page) {
+    const font = (target: import('@playwright/test').Locator) => target.first().evaluate((el) => getComputedStyle(el).fontSize);
+    const link = await boxOf(page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: '連絡帳', exact: true }));
+    const pee = await boxOf(page.getByRole('button', { name: '西田 太郎の排せつ おしっこ' }));
+    return {
+      fontNav: await font(page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: '連絡帳', exact: true })),
+      fontTable: await font(page.getByRole('row', { name: /^西田 太郎/ }).getByRole('cell').first()),
+      fontHeading: await font(page.getByRole('heading', { name: '連絡帳', level: 1 })),
+      link: { width: link.width, height: link.height },
+      pee: { width: pee.width, height: pee.height },
+    };
+  }
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「想定する端末と向き」、図/画面詳細図「全画面に共通する規定」(0-2) の端末と向き、詳細設計書「全画面に共通する部品と決まり」(2-0) の (5) 配置の基準
+   */
+  test('01-060 職員の画面の構成は、横向きと縦向きで変わらない', async ({ page }) => {
+    await login(page, 'admin');
+    await openContactClass(page);
+    const land = await contactLayout(page);
+    const landSizes = await sizesOf(page);
+    await page.setViewportSize(STAFF_PORTRAIT);
+    await expect(page.getByRole('row', { name: /^西田 太郎/ })).toBeVisible();
+    const port = await contactLayout(page);
+    const portSizes = await sizesOf(page);
+    expect.soft(port.arrangement, '① ヘッダ・サイドナビゲーション・メインコンテンツと、領域の並びが、横向きと同じ（縦1列に積み直されない）').toEqual(land.arrangement);
+    expect.soft(land.arrangement[1], '前提：横向きでは、サイドナビゲーションの右にメインコンテンツがある').toBe('サイドナビ→メイン：右');
+    expect.soft(port.nav.width, '② 縦向きで狭まるのは幅：サイドナビゲーションの幅').toBeLessThanOrEqual(land.nav.width);
+    expect.soft(port.main.width, '② 縦向きで狭まるのは幅：メインコンテンツの幅').toBeLessThan(land.main.width);
+    expect.soft(portSizes.fontNav, '② 文字の大きさ（サイドナビゲーション）は変わらない').toBe(landSizes.fontNav);
+    expect.soft(portSizes.fontTable, '② 文字の大きさ（一覧）は変わらない').toBe(landSizes.fontTable);
+    expect.soft(portSizes.fontHeading, '② 文字の大きさ（見出し）は変わらない').toBe(landSizes.fontHeading);
+    // 縦向きで詰めるのは幅だけ（サイドナビゲーションの項目の幅はサイドナビゲーションの幅に従う）。高さと、押す部品の大きさは変わらない
+    expect.soft(portSizes.link.height, '② タップ領域（サイドナビゲーションの項目）の高さは変わらない').toBe(landSizes.link.height);
+    expect.soft(portSizes.pee, '② タップ領域（「おしっこ」）は変わらない').toEqual(landSizes.pee);
+    for (const [name, size] of [['サイドナビゲーションの項目', portSizes.link], ['「おしっこ」', portSizes.pee]] as const) {
+      expect.soft(size.width, `② タップ領域 ${name} の幅が 44px 以上`).toBeGreaterThanOrEqual(44);
+      expect.soft(size.height, `② タップ領域 ${name} の高さが 44px 以上`).toBeGreaterThanOrEqual(44);
+    }
+    await evidence(page, '01-060');
+  });
+
+  /** 見出し（h2）の位置から、横に並んでいるか（左から右へ、同じ高さ） */
+  function sideBySide(boxes: Box[]): boolean {
+    return boxes.every((b, i) => i === 0 || (b.x > boxes[i - 1].x + EPS && Math.abs(b.y - boxes[i - 1].y) < 20));
+  }
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「想定する端末と向き」（チャット画面（職員）の3つの領域（チャンネル一覧・メッセージ領域・メンバー一覧）は、縦1列へ積み直さず横に並べたままとする）
+   */
+  test('01-061 縦向きでも、チャット画面（職員）の3つの領域が横に並んだまま', async ({ page }) => {
+    await page.setViewportSize(STAFF_PORTRAIT);
+    await login(page, 'admin');
+    await page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: 'チャット', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'チャット', level: 1 })).toBeVisible();
+    const channels = page.getByRole('main').getByRole('heading', { name: 'チャンネル', level: 2, exact: true });
+    const members = page.getByRole('main').getByRole('heading', { name: 'メンバー', level: 2, exact: true });
+    await expect(channels, 'チャンネル一覧の見出し').toBeVisible();
+    await expect(members, 'メンバー一覧の見出し').toBeVisible();
+    const cb = await boxOf(channels);
+    const mb = await boxOf(members);
+    // メッセージ領域の見出し：チャンネル一覧とメンバー一覧のあいだにある見出し
+    const all = page.getByRole('main').getByRole('heading', { level: 2 });
+    const boxes: Box[] = [];
+    for (let i = 0; i < (await all.count()); i++) {
+      const b = await all.nth(i).boundingBox();
+      if (b) boxes.push(b);
+    }
+    const mid = boxes.filter((b) => b.x > cb.x + EPS && b.x < mb.x - EPS);
+    expect(mid.length, 'メッセージ領域の見出しが、チャンネル一覧とメンバー一覧のあいだにある').toBeGreaterThan(0);
+    expect.soft(sideBySide([cb, mid[0], mb]), 'チャンネル一覧・メッセージ領域・メンバー一覧が、左から右へ横に並んでいる').toBe(true);
+    await evidence(page, '01-061');
+  });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「想定する端末と向き」（身体記録画面の2つの領域（園児の選択・記録）は、縦1列へ積み直さず横に並べたままとする）
+   */
+  test('01-062 縦向きでも、身体記録画面の2つの領域が横に並んだまま', async ({ page }) => {
+    await page.setViewportSize(STAFF_PORTRAIT);
+    await login(page, 'admin');
+    await page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: '発達・身体', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '発達チェック', level: 1 })).toBeVisible();
+    await page.getByRole('main').getByRole('link', { name: '身体記録へ' }).or(page.getByRole('main').getByRole('button', { name: '身体記録へ' })).first().click();
+    await expect(page.getByRole('heading', { name: '身体記録', level: 1 })).toBeVisible();
+    // 園児の選択：園児の名前のボタン。記録：園児を選んでいなければ「園児を選んでください。」、選んでいれば入力の欄
+    const picker = page.getByRole('main').getByRole('button', { name: /西田 太郎/ });
+    await expect(picker, '園児の選択に西田 太郎が出る').toBeVisible();
+    const record = page.getByText('園児を選んでください。').or(page.getByLabel('身長（cm）')).first();
+    await expect(record, '記録の領域が出る').toBeVisible();
+    const pb = await boxOf(picker);
+    const rb = await boxOf(record);
+    expect.soft(rb.x, '記録の領域が、園児の選択の右にある').toBeGreaterThan(pb.x + pb.width - EPS);
+    expect.soft(Math.abs(rb.y - pb.y), '園児の選択と記録が、縦に積まれず同じ高さの帯にある').toBeLessThan(400);
+    await evidence(page, '01-062');
+  });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「想定する端末と向き」（職員の画面の最小の幅は 744px。画面全体を横にスクロールさせない）、
+   *   詳細設計書「全画面に共通する部品と決まり」(2-0) の (5) 配置の基準
+   */
+  test('01-063 幅 744px で、画面全体が横にスクロールしない', async ({ page }) => {
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await login(page, 'admin');
+    await openContactClass(page);
+    const header = page.getByRole('banner');
+    const nav = page.getByRole('navigation', { name: '職員メニュー' });
+    const before = { header: await boxOf(header), nav: await boxOf(nav) };
+    // 画面全体を横に動かそうとする
+    await page.mouse.move(400, 30);
+    await page.mouse.wheel(400, 0);
+    await page.evaluate(() => window.scrollTo(400, 0));
+    await page.waitForTimeout(500);
+    const state = await page.evaluate(() => ({ scrollX: window.scrollX, docScrollWidth: document.documentElement.scrollWidth, docClientWidth: document.documentElement.clientWidth, bodyScrollWidth: document.body.scrollWidth }));
+    expect.soft(state.scrollX, '画面全体が横に動かない').toBe(0);
+    expect.soft(state.docScrollWidth, '画面全体の幅が窓の幅を超えない').toBeLessThanOrEqual(state.docClientWidth);
+    const after = { header: await boxOf(header), nav: await boxOf(nav) };
+    expect.soft(after.header.x, 'ヘッダが視界から外れない').toBe(before.header.x);
+    expect.soft(after.nav.x, 'サイドナビゲーションが視界から外れない').toBe(before.nav.x);
+    await expect.soft(header).toBeInViewport();
+    await expect.soft(nav).toBeInViewport();
+    await evidence(page, '01-063');
+  });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「想定する端末と向き」（列の多い一覧は、その一覧の領域の中だけを横に送る）、
+   *   詳細設計書「全画面に共通する部品と決まり」(2-0) の (5) 配置の基準（列の多い表は表の中だけを横に送り、園児名の列は左に止める）
+   */
+  test('01-064 列の多い一覧は、その領域の中だけを横に送る', async ({ page }) => {
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await login(page, 'admin');
+    await openContactClass(page);
+    const table = page.getByRole('table').first();
+    // 一覧を横に送る領域（表を包む、横にスクロールする入れ物）
+    const scroller = await table.evaluateHandle((el) => {
+      let p: HTMLElement | null = el.parentElement;
+      while (p && !(['auto', 'scroll'].includes(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth)) p = p.parentElement;
+      return p ?? el.parentElement!;
+    });
+    const area = scroller.asElement()!;
+    const widths = await area.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(widths.scroll, '前提：一覧の列が領域の幅に収まらない').toBeGreaterThan(widths.client);
+    const row = page.getByRole('row', { name: /^西田 太郎/ });
+    const nameCell = row.locator('th, td').first();
+    const others = {
+      header: await boxOf(page.getByRole('banner')),
+      nav: await boxOf(page.getByRole('navigation', { name: '職員メニュー' })),
+      date: await boxOf(page.getByRole('navigation', { name: '連絡帳の日付' })),
+      meal: await boxOf(page.getByRole('region', { name: '食事を記録する' })),
+    };
+    const nameBefore = await boxOf(nameCell);
+    // 一覧の領域を横に送る
+    const ab = (await area.boundingBox())!;
+    await page.mouse.move(ab.x + ab.width / 2, ab.y + 200);
+    await page.mouse.wheel(500, 0);
+    await page.waitForTimeout(500);
+    const scrolled = await area.evaluate((el) => el.scrollLeft);
+    expect.soft(scrolled, '① 一覧の領域の中が横に動く').toBeGreaterThan(0);
+    const page_ = await page.evaluate(() => ({ x: window.scrollX, main: document.querySelector('main')!.scrollLeft }));
+    expect.soft(page_.x, '① 画面全体は動かない').toBe(0);
+    expect.soft(page_.main, '① メインコンテンツは動かない').toBe(0);
+    expect.soft(await boxOf(page.getByRole('banner')), '① ヘッダは動かない').toEqual(others.header);
+    expect.soft(await boxOf(page.getByRole('navigation', { name: '職員メニュー' })), '① サイドナビゲーションは動かない').toEqual(others.nav);
+    expect.soft(await boxOf(page.getByRole('navigation', { name: '連絡帳の日付' })), '① 一覧の外（日付）は動かない').toEqual(others.date);
+    expect.soft(await boxOf(page.getByRole('region', { name: '食事を記録する' })), '① 一覧の外（食事を記録する）は動かない').toEqual(others.meal);
+    const nameAfter = await boxOf(nameCell);
+    expect.soft(nameAfter.x, '② 園児名の列は左に止まる').toBeCloseTo(nameBefore.x, 0);
+    await evidence(page, '01-064');
+  });
+});
+
+// ======================================================================
+// サーバA（通常）：タッチ操作（職員）。01-065・01-066
+//   タッチ入力に対応した窓（ハーネスのタッチ入力。タブレット横向き 1180×820 相当）
+// ======================================================================
+test.describe('サーバA（通常）：タッチ操作の連絡帳と午睡チェック', () => {
+  test.use({ viewport: STAFF_LANDSCAPE, hasTouch: true });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「誰でも使える操作の条件」の⑦（タップ領域は 44×44px 以上）・「想定する端末と向き」、
+   *   詳細設計書「全画面に共通する部品と決まり」(2-0) の (4) タッチの条件、要件定義書「品質要求一覧」(7-1 No.9) ⑦
+   */
+  test('01-065 タッチ操作で連絡帳の「送る」が押せ、押せる領域が 44×44px 以上', async ({ page }) => {
+    await login(page, 'staffSakura');
+    await openContactClass(page);
+    await page.getByRole('row', { name: /^西田 太郎/ }).getByRole('link', { name: '西田 太郎', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '西田 太郎', level: 1 })).toBeVisible();
+    const facility = page.getByRole('region', { name: '園から' });
+    await facility.getByRole('button', { name: '定型文' }).tap();
+    const phrase = page.getByRole('dialog', { name: '定型文を選ぶ' }).getByRole('button', { name: /。$/ }).first();
+    await expect(phrase, '定型文の候補が出る').toBeVisible();
+    await phrase.tap();
+    const send = facility.getByRole('button', { name: '送る', exact: true });
+    await expect(send).toBeEnabled();
+    const box = await boxOf(send);
+    await send.tap();
+    await expect(page.getByRole('status').filter({ hasText: '送りました。保護者が見られる状態です。' }).first(), '「送る」が指のタップで押せて、送られる').toBeVisible();
+    expect.soft(box.width, '「送る」の押せる領域の幅が 44px 以上').toBeGreaterThanOrEqual(44);
+    expect.soft(box.height, '「送る」の押せる領域の高さが 44px 以上').toBeGreaterThanOrEqual(44);
+    await evidence(page, '01-065');
+  });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「誰でも使える操作の条件」の②（午睡チェック画面の「ねた」「おきた」を一覧の行の上で終える）と⑦（タップ領域は 44×44px 以上）、
+   *   詳細設計書「全画面に共通する部品と決まり」(2-0) の (4) タッチの条件、基本設計書「ねた・おきた」(4-8)
+   * 前提：午睡の時間帯は、シート04 の【時間帯】と同じに「00:00-23:59」にする（設定画面に午睡の欄が無いため、設定マスタを書き換える）
+   */
+  test('01-066 タッチ操作で午睡の「ねた」が押せ、押せる領域が 44×44px 以上', async ({ page }) => {
+    sqlRun(`UPDATE m_setting SET setting_value = '00:00-23:59' WHERE setting_key = 'nap.time_range'`);
+    await login(page, 'staffSakura');
+    await openNapScreen(page);
+    await endNapIfRunning(page);
+    await page.getByRole('button', { name: '午睡チェックを開始する' }).tap();
+    await expect(page.getByRole('button', { name: '午睡チェックを終了' })).toBeVisible();
+    const sleep = page.getByRole('button', { name: '西田 太郎のねた', exact: true });
+    await expect(sleep).toBeVisible();
+    const box = await boxOf(sleep);
+    await sleep.tap();
+    const row = page.getByRole('region', { name: '西田 太郎の午睡チェック' });
+    await expect(row, '「ねた」が指のタップで押せて、行に「H:MM ねた」が出る').toContainText(/\d{1,2}:\d{2}\s*ねた/);
+    expect.soft(box.width, '「ねた」の押せる領域の幅が 44px 以上').toBeGreaterThanOrEqual(44);
+    expect.soft(box.height, '「ねた」の押せる領域の高さが 44px 以上').toBeGreaterThanOrEqual(44);
+    await evidence(page, '01-066');
+  });
+});
+
+// ======================================================================
+// サーバA（通常）：保護者の画面の下半分（01-067）
+// ======================================================================
+test.describe('サーバA（通常）：保護者の画面の押しやすさ', () => {
+  test.use({ viewport: GUARDIAN_360 });
+
+  /*
+   * 典拠：基本設計書「画面基本構成」(3-5) の「誰でも使える操作の条件」の⑦（保護者の画面は、よく押すボタン（「送る」「家庭からを書く」など）を画面の下半分に置く）、
+   *   図/画面詳細図「保護者ホーム」(2-7) 項目3、詳細設計書「全画面に共通する部品と決まり」(2-0) の (5) 配置の基準（送る欄の「送る」は画面の下端に止める）
+   */
+  test('01-067 保護者の画面で、「家庭からを書く」と「送る」が画面の下半分にある', async ({ page }) => {
+    await login(page, 'guardian');
+    const region = todayRegion(page, ACCOUNTS.guardian.children[0].name);
+    await expect(region).toBeVisible();
+    const write = region.getByRole('link', { name: '家庭からを書く' });
+    await expect(write, '保護者ホームに「家庭からを書く」が出ている').toBeVisible();
+    const h = page.viewportSize()!.height;
+    const homeBox = await boxOf(write);
+    expect.soft(homeBox.y, '① 保護者ホームの「家庭からを書く」の上端が、画面の下半分にある').toBeGreaterThanOrEqual(h / 2);
+    expect.soft(homeBox.y + homeBox.height, '① 保護者ホームの「家庭からを書く」が画面の中に収まっている').toBeLessThanOrEqual(h);
+    await write.click();
+    await expect(page.getByRole('heading', { name: /の連絡帳$/, level: 1 })).toBeVisible();
+    const send = page.getByRole('region', { name: '家庭から' }).getByRole('button', { name: '家庭からを送る' });
+    await expect(send, '連絡帳画面の書く欄の「送る」が出る').toBeVisible();
+    const sendBox = await boxOf(send);
+    expect.soft(sendBox.y, '② 連絡帳画面の「送る」の上端が、画面の下半分にある').toBeGreaterThanOrEqual(h / 2);
+    // 画面の下端に止まる：画面を上へ戻しても動かず、下端の近くにある
+    await page.mouse.move(180, 300);
+    await page.mouse.wheel(0, -2000);
+    await page.waitForTimeout(500);
+    const top = await boxOf(send);
+    expect.soft(top.y, '② 画面を動かしても「送る」の位置が変わらない（画面の下端に止まる）').toBeCloseTo(sendBox.y, 0);
+    expect.soft(top.y + top.height, '② 「送る」が画面の下端の近くにある').toBeGreaterThan(h - 150);
+    await evidence(page, '01-067');
   });
 });

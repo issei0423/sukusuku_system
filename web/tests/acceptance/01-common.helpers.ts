@@ -367,3 +367,101 @@ export function jstParts(ymd: string): { slash: string; md: string } {
   const [y, m, d] = ymd.split('-');
   return { slash: `${y}/${m}/${d}`, md: `${Number(m)}月${Number(d)}日` };
 }
+
+// ---- 画面の大きさと窓（01-054〜01-067） ----
+
+/** 職員の窓：タブレット横向き（基本設計書「想定する端末と向き」(3-5) の縦横比の基準 1180×820） */
+export const STAFF_LANDSCAPE = { width: 1180, height: 820 };
+/** 職員の窓：タブレット縦向き（iPad mini の縦向き。幅 744px が職員の画面の最小の幅） */
+export const STAFF_PORTRAIT = { width: 744, height: 1133 };
+/** 保護者の窓：スマートフォン縦向き（幅 360px 相当） */
+export const GUARDIAN_360 = { width: 360, height: 780 };
+
+/** 要素の位置と大きさ（ビューポートの左上から） */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 位置と大きさを読む。見つからなければ止まる */
+export async function boxOf(target: import('@playwright/test').Locator): Promise<Box> {
+  const box = await target.first().boundingBox();
+  if (!box) throw new Error('位置を読めません（画面に出ていない）');
+  return box;
+}
+
+/** 職員メニューから連絡帳（クラス）画面を開き、クラスの欄があれば選ぶ。西田 太郎の行が出るまで待つ */
+export async function openContactClass(page: Page, className = 'さくら組'): Promise<void> {
+  await page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: '連絡帳', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '連絡帳', level: 1 })).toBeVisible();
+  const klass = page.getByRole('combobox', { name: 'クラス' });
+  if (await klass.count()) await klass.selectOption({ label: className });
+  await expect(page.getByRole('row', { name: /^西田 太郎/ })).toBeVisible();
+}
+
+/** 連絡帳（クラス）画面の、西田 太郎の行の排せつのセル */
+export function taroToiletCell(page: Page) {
+  return page.getByRole('row', { name: /^西田 太郎/ }).getByRole('cell', { name: /西田 太郎の排せつ/ });
+}
+
+/** セルに出ている排せつの回数（「3回」の 3）。回数の字が無ければ 0 */
+export async function toiletCount(page: Page): Promise<number> {
+  const text = await taroToiletCell(page).innerText();
+  return Number(/(\d+)\s*回/.exec(text)?.[1] ?? '0');
+}
+
+/**
+ * その窓の知らせ（GET /api/events）をハーネスが止める。ブラウザは、すでに開いている知らせの接続をあとから切れない
+ * （通信を断っても、止めの規則を足しても、開いている接続は続く。2026-12-20 に確かめた）ため、止めの規則を足したあとに
+ * その窓を1回だけ読み込み直して、止めた状態でつなぎ直させる。読み込み直すのは、止めるときだけ（そのあとの確かめでは読み込み直さない）。
+ * 戻すときは resumeEvents を呼ぶ
+ */
+export async function cutEvents(context: BrowserContext, page: Page): Promise<void> {
+  await context.route('**/api/events**', (route) => route.abort('blockedbyclient'));
+  await page.reload();
+}
+
+/** cutEvents の止めを外す */
+export async function resumeEvents(context: BrowserContext): Promise<void> {
+  await context.unroute('**/api/events**');
+}
+
+/** タブを後ろに回した状態にする（document.visibilityState を hidden にして visibilitychange を出す）。ヘッドレスではタブの前後で変わらないため */
+export async function hideTab(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+/** hideTab を戻す（前に出す） */
+export async function showTab(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+/** 午睡チェック画面を開く（職員メニューの「午睡チェック」） */
+export async function openNapScreen(page: Page): Promise<void> {
+  await page.getByRole('navigation', { name: '職員メニュー' }).getByRole('link', { name: '午睡チェック', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '午睡チェック', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: '午睡チェックを開始する' }).or(page.getByRole('button', { name: '午睡チェックを終了' }))).toBeVisible();
+}
+
+/** 午睡チェックが実施中なら終える（確かめが出たら「このまま終了する」）。開始のボタンが出るまで待つ */
+export async function endNapIfRunning(page: Page): Promise<void> {
+  const end = page.getByRole('button', { name: '午睡チェックを終了' });
+  const start = page.getByRole('button', { name: '午睡チェックを開始する' });
+  if (await end.isVisible()) {
+    await end.click();
+    const confirm = page.getByRole('dialog').getByRole('button', { name: /このまま終了/ });
+    await expect(confirm.or(start)).toBeVisible();
+    if (await confirm.isVisible()) await confirm.click();
+  }
+  await expect(start).toBeVisible();
+}
